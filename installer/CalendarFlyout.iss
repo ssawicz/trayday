@@ -1,0 +1,109 @@
+; Instalator Calendar Flyout (Inno Setup 6).
+; Budowa: installer.cmd w głównym folderze projektu.
+; Instalacja tylko dla bieżącego użytkownika, bez uprawnień administratora:
+; program trafia do %LOCALAPPDATA%\Programs\Calendar Flyout.
+
+#define AppName "Calendar Flyout"
+#define AppExe "CalendarFlyout.exe"
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
+#ifndef SourceDir
+  #define SourceDir "..\dist-installer"
+#endif
+
+[Setup]
+AppId={{6B1F3C2E-8F4D-4C7A-9B1E-2D5A7C9E4F10}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+VersionInfoVersion={#AppVersion}
+VersionInfoDescription=Instalator {#AppName}
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+OutputDir=..\dist
+OutputBaseFilename=CalendarFlyout-Setup-{#AppVersion}
+SetupIconFile=..\src\CalendarFlyout\app.ico
+UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=no
+ShowLanguageDialog=no
+
+[Languages]
+Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
+
+[CustomMessages]
+pl.AutoStartTask=Uruchamiaj razem z Windows
+pl.LaunchApp=Uruchom {#AppName}
+pl.RemoveData=Usunąć także ustawienia programu?%n%nSą tam zaszyfrowane adresy kalendarzy, połączenie z kontem Google i pamięć podręczna wydarzeń.%nWybierz „Nie”, jeśli zamierzasz zainstalować program ponownie.
+
+[Tasks]
+Name: "autostart"; Description: "{cm:AutoStartTask}"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Registry]
+; Ten sam wpis, który ustawia program w Ustawieniach (AutoStart w Win\Native.cs).
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "CalendarFlyout"; ValueData: """{app}\{#AppExe}"""; Tasks: autostart
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure StopRunningApp();
+var
+  Code: Integer;
+begin
+  { Program siedzi w zasobniku bez okna, więc zamykamy go wprost. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(300);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningApp();
+  Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  { Odznaczony autostart przy aktualizacji = usuń stary wpis. }
+  if (CurStep = ssPostInstall) and not WizardIsTaskSelected('autostart') then
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CalendarFlyout');
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningApp();
+  Result := True;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    { Wpis autostartu mógł też ustawić sam program. }
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CalendarFlyout');
+    if (not UninstallSilent) and
+       (MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+    begin
+      DelTree(ExpandConstant('{userappdata}\CalendarFlyout'), True, True, True);
+      DelTree(ExpandConstant('{localappdata}\CalendarFlyout'), True, True, True);
+    end;
+  end;
+end;

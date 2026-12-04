@@ -1,0 +1,144 @@
+using System;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using CalendarFlyout.Core;
+
+// Uruchamiać z TZ=Europe/Warsaw (lokalna strefa jak na komputerze docelowym)
+int fail = 0;
+void Check(string name, bool ok, string? info = null)
+{
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}{(info != null ? "  -> " + info : "")}");
+    if (!ok) fail++;
+}
+
+const string ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Praca\r\nX-WR-TIMEZONE:Europe/Warsaw\r\n" +
+"BEGIN:VTIMEZONE\r\nTZID:Europe/Warsaw\r\nBEGIN:STANDARD\r\nDTSTART:19701025T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n" +
+// cotygodniowe pn+śr 10:00 Europe/Warsaw, przez zmianę czasu, z EXDATE i nadpisaniem
+"BEGIN:VEVENT\r\nUID:weekly1\r\nDTSTART;TZID=Europe/Warsaw:20261019T100000\r\nDTEND;TZID=Europe/Warsaw:20261019T113000\r\n" +
+"RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261118T225959Z\r\nEXDATE;TZID=Europe/Warsaw:20261104T100000\r\nSUMMARY:Spotkanie\\, zespół\r\n" +
+"DESCRIPTION:Dołącz: <a href=\"https://teams.microsoft.com/l/meetup-join/abc?x=1&amp;y=2\">link</a>\\nKod: 123\r\n" +
+"BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:alarm nie może nadpisać opisu\r\nTRIGGER:-PT30M\r\nEND:VALARM\r\nEND:VEVENT\r\n" +
+"BEGIN:VEVENT\r\nUID:weekly1\r\nRECURRENCE-ID;TZID=Europe/Warsaw:20261109T100000\r\nDTSTART;TZID=Europe/Warsaw:20261109T140000\r\nDTEND;TZID=Europe/Warsaw:20261109T150000\r\nSUMMARY:Spotkanie (przeniesione)\r\nEND:VEVENT\r\n" +
+"BEGIN:VEVENT\r\nUID:weekly1\r\nRECURRENCE-ID;TZID=Europe/Warsaw:20261111T100000\r\nDTSTART;TZID=Europe/Warsaw:20261111T100000\r\nSTATUS:CANCELLED\r\nSUMMARY:x\r\nEND:VEVENT\r\n" +
+// całodniowe 3 dni (zjazd)
+"BEGIN:VEVENT\r\nUID:zjazd\r\nDTSTART;VALUE=DATE:20261106\r\nDTEND;VALUE=DATE:20261109\r\nSUMMARY:Zjazd\r\nEND:VEVENT\r\n" +
+// UTC + zawinięta linia + lokalizacja ClickMeeting
+"BEGIN:VEVENT\r\nUID:utc1\r\nDTSTART:20261103T090000Z\r\nDTEND:20261103T111000Z\r\nSUMMARY:Monitorowanie i wykrywanie inc\r\n ydentów w IT/OT\r\nLOCATION:https://cyfragov.clickmeeting.com/monitorowanie?r=abc\r\nEND:VEVENT\r\n" +
+// miesięczne: ostatni piątek, COUNT=3
+"BEGIN:VEVENT\r\nUID:monthly\r\nDTSTART;TZID=Europe/Warsaw:20261030T080000\r\nDURATION:PT1H\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=3\r\nSUMMARY:Raport\r\nEND:VEVENT\r\n" +
+// roczne urodziny całodniowe
+"BEGIN:VEVENT\r\nUID:bday\r\nDTSTART;VALUE=DATE:20150215\r\nRRULE:FREQ=YEARLY\r\nSUMMARY:Urodziny\r\nEND:VEVENT\r\n" +
+// odwołane pojedyncze
+"BEGIN:VEVENT\r\nUID:canc\r\nDTSTART:20261105T100000Z\r\nDTEND:20261105T110000Z\r\nSTATUS:CANCELLED\r\nSUMMARY:Odwołane\r\nEND:VEVENT\r\n" +
+// strefa Windows (Outlook) i niepoprawna data (ma być pominięta, nie wywrócić parsera)
+"BEGIN:VEVENT\r\nUID:win\r\nDTSTART;TZID=\"Central European Standard Time\":20261112T120000\r\nDTEND;TZID=\"Central European Standard Time\":20261112T130000\r\nSUMMARY:EZD RP\r\nEND:VEVENT\r\n" +
+"BEGIN:VEVENT\r\nUID:bad\r\nDTSTART:2026XX01\r\nSUMMARY:zepsute\r\nEND:VEVENT\r\n" +
+// codzienne od 2016 bez końca – wydajność
+"BEGIN:VEVENT\r\nUID:daily\r\nDTSTART;TZID=Europe/Warsaw:20160101T070000\r\nDTEND;TZID=Europe/Warsaw:20160101T071500\r\nRRULE:FREQ=DAILY;INTERVAL=2\r\nSUMMARY:Co 2 dni\r\nEND:VEVENT\r\n" +
+"END:VCALENDAR\r\n";
+
+var cal = IcsCalendar.Parse(ics);
+Check("nazwa kalendarza", cal.CalendarName == "Praca");
+Check("liczba VEVENT (bez zepsutego)", cal.Events.Count == 10, cal.Events.Count.ToString());
+
+var nov = cal.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1));
+string Dump(System.Collections.Generic.IEnumerable<CalEvent> es) => string.Join(" | ", es.Select(e => $"{e.Start:MM-dd HH:mm}-{e.End:MM-dd HH:mm} {e.Title}"));
+
+var weekly = nov.Where(e => e.Uid == "weekly1").ToList();
+// listopad: pn 2, śr 4(EXDATE), pn 9 (przeniesione 14:00), śr 11 (odwołane), pn 16, śr 18 (UNTIL 18.11 23:59:59Z -> obejmuje)
+Check("weekly: daty", Dump(weekly) == "11-02 10:00-11-02 11:30 Spotkanie, zespół | 11-09 14:00-11-09 15:00 Spotkanie (przeniesione) | 11-16 10:00-11-16 11:30 Spotkanie, zespół | 11-18 10:00-11-18 11:30 Spotkanie, zespół", Dump(weekly));
+Check("weekly: 10:00 po zmianie czasu (CET)", weekly[0].Start.Hour == 10);
+Check("weekly: link Teams z HTML", weekly[0].JoinUrl == "https://teams.microsoft.com/l/meetup-join/abc?x=1&y=2", weekly[0].JoinUrl);
+Check("weekly: opis bez HTML, VALARM nie nadpisał", weekly[0].Description == "Dołącz: link\nKod: 123", weekly[0].Description);
+
+var oct = cal.GetEvents(new DateTime(2026, 10, 19), new DateTime(2026, 10, 22)).Where(e => e.Uid == "weekly1").ToList();
+Check("weekly: październik CEST 10:00", Dump(oct) == "10-19 10:00-10-19 11:30 Spotkanie, zespół | 10-21 10:00-10-21 11:30 Spotkanie, zespół", Dump(oct));
+
+var zjazd = nov.Single(e => e.Uid == "zjazd");
+Check("zjazd całodniowy 6-8.11", zjazd.AllDay && zjazd.Start == new DateTime(2026, 11, 6) && zjazd.End == new DateTime(2026, 11, 9));
+Check("zjazd OccursOn 8.11 tak, 9.11 nie", zjazd.OccursOn(new DateTime(2026, 11, 8)) && !zjazd.OccursOn(new DateTime(2026, 11, 9)));
+var zjazd2 = cal.GetEvents(new DateTime(2026, 11, 7), new DateTime(2026, 11, 8)).Any(e => e.Uid == "zjazd");
+Check("zjazd widoczny w środku zakresu", zjazd2);
+
+var utc = nov.Single(e => e.Uid == "utc1");
+Check("UTC -> 10:00 lokalnie + zawinięta linia", utc.Start == new DateTime(2026, 11, 3, 10, 0, 0) && utc.Title == "Monitorowanie i wykrywanie incydentów w IT/OT", $"{utc.Start} {utc.Title}");
+Check("ClickMeeting w LOCATION", utc.JoinUrl == "https://cyfragov.clickmeeting.com/monitorowanie?r=abc", utc.JoinUrl);
+
+var monthly = cal.GetEvents(new DateTime(2026, 10, 1), new DateTime(2027, 6, 1)).Where(e => e.Uid == "monthly").ToList();
+Check("monthly -1FR COUNT=3", Dump(monthly) == "10-30 08:00-10-30 09:00 Raport | 11-27 08:00-11-27 09:00 Raport | 12-25 08:00-12-25 09:00 Raport", Dump(monthly));
+
+var bday = cal.GetEvents(new DateTime(2027, 1, 1), new DateTime(2027, 12, 31)).Where(e => e.Uid == "bday").ToList();
+Check("urodziny roczne", bday.Count == 1 && bday[0].Start == new DateTime(2027, 2, 15));
+
+Check("odwołane pominięte", !nov.Any(e => e.Uid == "canc"));
+var win = nov.SingleOrDefault(e => e.Uid == "win");
+Check("strefa Windows", win != null && win.Start == new DateTime(2026, 11, 12, 12, 0, 0), win?.Start.ToString());
+
+var sw = System.Diagnostics.Stopwatch.StartNew();
+var daily = cal.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 11, 8)).Where(e => e.Uid == "daily").ToList();
+sw.Stop();
+// 2016-01-01 + co 2 dni: 2026-11-01 -> dni od startu = 3957 (nieparzyste) => 2.11, 4.11, 6.11
+Check("codzienne INTERVAL=2 od 2016", Dump(daily) == "11-02 07:00-11-02 07:15 Co 2 dni | 11-04 07:00-11-04 07:15 Co 2 dni | 11-06 07:00-11-06 07:15 Co 2 dni", Dump(daily) + $" ({sw.ElapsedMilliseconds} ms)");
+
+// linki: tylko https i znane hosty
+Check("link: http odrzucony", LinkExtractor.FindJoinUrl("http://teams.microsoft.com/x") == null);
+Check("link: obcy host odrzucony", LinkExtractor.FindJoinUrl("https://teams.microsoft.com.evil.example/x") == null);
+Check("link: meet", LinkExtractor.FindJoinUrl("Dołącz: https://meet.google.com/abc-defg-hij.") == "https://meet.google.com/abc-defg-hij");
+
+// URL: tylko https
+Check("url webcal->https", IcsCalendarSource.NormalizeUrl("webcal://calendar.google.com/x/basic.ics") == "https://calendar.google.com/x/basic.ics");
+bool threw = false; try { IcsCalendarSource.NormalizeUrl("file:///C:/x.ics"); } catch (ArgumentException) { threw = true; }
+Check("url file:// odrzucony", threw);
+
+// publiczny kalendarz Google: embed, iframe, cid, sam identyfikator
+const string pubIcs = "https://calendar.google.com/calendar/ical/abc123%40group.calendar.google.com/public/basic.ics";
+Check("google: link embed", IcsCalendarSource.NormalizeUrl("https://calendar.google.com/calendar/embed?src=abc123%40group.calendar.google.com&ctz=Europe%2FWarsaw") == pubIcs);
+Check("google: kod iframe",
+    IcsCalendarSource.NormalizeUrl("<iframe src=\"https://calendar.google.com/calendar/embed?height=600&amp;wkst=2&amp;ctz=Europe%2FWarsaw&amp;src=abc123%40group.calendar.google.com&amp;src=pl.polish%23holiday%40group.v.calendar.google.com&amp;color=%23039BE5\" style=\"border:solid 1px #777\" width=\"800\" height=\"600\" frameborder=\"0\" scrolling=\"no\"></iframe>") == pubIcs,
+    IcsCalendarSource.TryGooglePublicIcs("<iframe src=\"https://calendar.google.com/calendar/embed?src=abc123%40group.calendar.google.com\"></iframe>"));
+Check("google: cid base64", IcsCalendarSource.NormalizeUrl("https://calendar.google.com/calendar/u/0?cid=" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("abc123@group.calendar.google.com")).TrimEnd('=')) == pubIcs);
+Check("google: sam identyfikator", IcsCalendarSource.NormalizeUrl("abc123@group.calendar.google.com") == pubIcs);
+Check("google: święta (#)", IcsCalendarSource.NormalizeUrl("pl.polish#holiday@group.v.calendar.google.com") == "https://calendar.google.com/calendar/ical/pl.polish%23holiday%40group.v.calendar.google.com/public/basic.ics");
+Check("google: adres ical bez zmian", IcsCalendarSource.NormalizeUrl("https://calendar.google.com/calendar/ical/x%40gmail.com/private-abc/basic.ics") == "https://calendar.google.com/calendar/ical/x%40gmail.com/private-abc/basic.ics");
+Check("obcy iframe nie jest Google", IcsCalendarSource.TryGooglePublicIcs("<iframe src=\"https://example.com/embed?src=a@b.com\"></iframe>") == null);
+
+// źródło: błąd sieci -> cache, komunikat bez adresu
+var cache = new MemCache();
+var http = new HttpClient(new StubHandler(ics)) { Timeout = TimeSpan.FromSeconds(5) };
+var src = new IcsCalendarSource("a", "Praca", "#D50000", () => "https://calendar.google.com/calendar/ical/SECRET/basic.ics", cache, http);
+var p1 = await src.LoadAsync(CancellationToken.None);
+Check("źródło: pobrano", src.LastError == null && p1.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count > 0);
+var bad = new IcsCalendarSource("a", "Praca", "#D50000", () => "https://calendar.google.com/calendar/ical/SECRET/basic.ics", cache, new HttpClient(new StubHandler(null)));
+var p2 = await bad.LoadAsync(CancellationToken.None);
+Check("źródło: 404 -> dane z cache", bad.FromCache && p2.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count > 0, bad.LastError);
+Check("błąd nie zawiera sekretu", bad.LastError != null && !bad.LastError.Contains("SECRET"));
+
+var svc = new CalendarService();
+svc.SetSources(new[] { src });
+await svc.RefreshAsync(CancellationToken.None);
+var merged = svc.GetEvents(new DateTime(2026, 11, 2), new DateTime(2026, 11, 3));
+Check("serwis: kolor i nazwa", merged.Count > 0 && merged.All(e => e.Color == "#D50000" && e.CalendarName == "Praca"));
+
+Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
+return fail == 0 ? 0 : 1;
+
+class MemCache : ITextCache
+{
+    private readonly System.Collections.Generic.Dictionary<string, string> _d = new();
+    public string? Read(string key) => _d.TryGetValue(key, out var v) ? v : null;
+    public void Write(string key, string text) => _d[key] = text;
+    public void Delete(string key) => _d.Remove(key);
+}
+
+class StubHandler : HttpMessageHandler
+{
+    private readonly string? _body;
+    public StubHandler(string? body) => _body = body;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(_body == null
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_body) });
+}

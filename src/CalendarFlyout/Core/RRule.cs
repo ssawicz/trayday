@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace CalendarFlyout.Core
+{
+    /// <summary>Podzbiór RRULE z RFC 5545 wystarczający dla Google/Outlook/USOS.</summary>
+    public sealed class RRule
+    {
+        public string Freq { get; private set; } = "DAILY";
+        public int Interval { get; private set; } = 1;
+        public int? Count { get; private set; }
+        public string? Until { get; private set; }
+        public List<(int Ord, DayOfWeek Day)> ByDay { get; } = new();
+        public List<int> ByMonthDay { get; } = new();
+        public List<int> ByMonth { get; } = new();
+        public List<int> BySetPos { get; } = new();
+
+        private const int MaxPeriods = 20000;
+
+        public static RRule Parse(string s)
+        {
+            var r = new RRule();
+            foreach (var part in s.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                var key = part[..eq].Trim().ToUpperInvariant();
+                var val = part[(eq + 1)..].Trim();
+                switch (key)
+                {
+                    case "FREQ": r.Freq = val.ToUpperInvariant(); break;
+                    case "INTERVAL": r.Interval = Math.Max(1, ParseInt(val)); break;
+                    case "COUNT": r.Count = Math.Max(0, ParseInt(val)); break;
+                    case "UNTIL": r.Until = val; break;
+                    case "BYDAY":
+                        foreach (var d in val.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                            if (TryParseByDay(d.Trim(), out var bd)) r.ByDay.Add(bd);
+                        break;
+                    case "BYMONTHDAY": r.ByMonthDay.AddRange(ParseList(val)); break;
+                    case "BYMONTH": r.ByMonth.AddRange(ParseList(val)); break;
+                    case "BYSETPOS": r.BySetPos.AddRange(ParseList(val)); break;
+                }
+            }
+            return r;
+        }
+
+        private static int ParseInt(string s) => int.Parse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+
+        private static IEnumerable<int> ParseList(string s) =>
+            s.Split(',', StringSplitOptions.RemoveEmptyEntries)
+             .Select(x => int.TryParse(x.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var v) ? v : 0)
+             .Where(v => v != 0);
+
+        private static bool TryParseByDay(string s, out (int, DayOfWeek) result)
+        {
+            result = default;
+            if (s.Length < 2) return false;
+            var code = s[^2..].ToUpperInvariant();
+            DayOfWeek day;
+            switch (code)
+            {
+                case "MO": day = DayOfWeek.Monday; break;
+                case "TU": day = DayOfWeek.Tuesday; break;
+                case "WE": day = DayOfWeek.Wednesday; break;
+                case "TH": day = DayOfWeek.Thursday; break;
+                case "FR": day = DayOfWeek.Friday; break;
+                case "SA": day = DayOfWeek.Saturday; break;
+                case "SU": day = DayOfWeek.Sunday; break;
+                default: return false;
+            }
+            int ord = 0;
+            var num = s[..^2];
+            if (num.Length > 0 && !int.TryParse(num, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out ord)) return false;
+            result = (ord, day);
+            return true;
+        }
+
+        /// <summary>Kolejne wystąpienia (czas „ścienny” w strefie DTSTART), rosnąco, z uwzględnieniem COUNT.</summary>
+        public IEnumerable<DateTime> Occurrences(DateTime start)
+        {
+            var time = start.TimeOfDay;
+            int produced = 0;
+            for (int k = 0; k < MaxPeriods; k++)
+            {
+                List<DateTime> days;
+                try { days = Candidates(k, start); }
+                catch (ArgumentOutOfRangeException) { yield break; } // poza zakresem DateTime
+
+                days.Sort();
+                if (BySetPos.Count > 0) days = ApplySetPos(days);
+
+                foreach (var d in days)
+                {
+                    var dt = d.Date + time;
+                    if (dt < start) continue;
+                    if (Count.HasValue && produced >= Count.Value) yield break;
+                    produced++;
+                    yield return dt;
+                }
+                if (Count.HasValue && produced >= Count.Value) yield break;
+            }
+        }
+
+        private List<DateTime> ApplySetPos(List<DateTime> days)
+        {
+            var res = new List<DateTime>();
+            foreach (var p in BySetPos)
+            {
+                int idx = p > 0 ? p - 1 : days.Count + p;
+                if (idx >= 0 && idx < days.Count) res.Add(days[idx]);
+            }
+            return res.Distinct().OrderBy(x => x).ToList();
+        }
+
+        private static int MondayIndex(DayOfWeek d) => ((int)d + 6) % 7;
+
+        private List<DateTime> Candidates(int k, DateTime start)
+        {
+            var list = new List<DateTime>();
+            switch (Freq)
+            {
+                case "DAILY":
+                {
+                    var d = start.Date.AddDays((long)k * Interval);
+                    if (ByMonth.Count > 0 && !ByMonth.Contains(d.Month)) break;
+                    if (ByMonthDay.Count > 0 && !MatchesMonthDay(d)) break;
+                    if (ByDay.Count > 0 && !ByDay.Any(b => b.Day == d.DayOfWeek)) break;
+                    list.Add(d);
+                    break;
+                }
+                case "WEEKLY":
+                {
+                    var weekStart = start.Date.AddDays(-MondayIndex(start.DayOfWeek)).AddDays(7L * k * Interval);
+                    var dows = ByDay.Count > 0 ? ByDay.Select(b => b.Day).Distinct() : new[] { start.DayOfWeek };
+                    foreach (var dow in dows)
+                    {
+                        var d = weekStart.AddDays(MondayIndex(dow));
+                        if (ByMonth.Count > 0 && !ByMonth.Contains(d.Month)) continue;
+                        list.Add(d);
+                    }
+                    break;
+                }
+                case "MONTHLY":
+                {
+                    var m = new DateTime(start.Year, start.Month, 1).AddMonths(k * Interval);
+                    if (ByMonth.Count > 0 && !ByMonth.Contains(m.Month)) break;
+                    list.AddRange(DaysInMonth(m, start.Day));
+                    break;
+                }
+                case "YEARLY":
+                {
+                    int y = start.Year + k * Interval;
+                    if (y > 9998) throw new ArgumentOutOfRangeException(nameof(k));
+                    var months = ByMonth.Count > 0 ? ByMonth : new List<int> { start.Month };
+                    foreach (var mo in months.Where(x => x is >= 1 and <= 12))
+                        list.AddRange(DaysInMonth(new DateTime(y, mo, 1), start.Day));
+                    break;
+                }
+            }
+            return list;
+        }
+
+        private bool MatchesMonthDay(DateTime d)
+        {
+            int dim = DateTime.DaysInMonth(d.Year, d.Month);
+            return ByMonthDay.Any(md => (md > 0 ? md : dim + md + 1) == d.Day);
+        }
+
+        private IEnumerable<DateTime> DaysInMonth(DateTime firstOfMonth, int defaultDay)
+        {
+            int dim = DateTime.DaysInMonth(firstOfMonth.Year, firstOfMonth.Month);
+            var res = new List<DateTime>();
+
+            if (ByMonthDay.Count > 0)
+            {
+                foreach (var md in ByMonthDay)
+                {
+                    int day = md > 0 ? md : dim + md + 1;
+                    if (day < 1 || day > dim) continue;
+                    var d = firstOfMonth.AddDays(day - 1);
+                    if (ByDay.Count > 0 && !ByDay.Any(b => b.Day == d.DayOfWeek)) continue;
+                    res.Add(d);
+                }
+            }
+            else if (ByDay.Count > 0)
+            {
+                foreach (var (ord, dow) in ByDay)
+                {
+                    var all = Enumerable.Range(0, dim).Select(i => firstOfMonth.AddDays(i)).Where(d => d.DayOfWeek == dow).ToList();
+                    if (ord == 0) res.AddRange(all);
+                    else if (ord > 0 && ord <= all.Count) res.Add(all[ord - 1]);
+                    else if (ord < 0 && -ord <= all.Count) res.Add(all[all.Count + ord]);
+                }
+            }
+            else if (defaultDay <= dim)
+            {
+                res.Add(firstOfMonth.AddDays(defaultDay - 1));
+            }
+            return res.Distinct();
+        }
+    }
+}

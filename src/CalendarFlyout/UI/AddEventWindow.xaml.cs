@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using CalendarFlyout.Core;
+using CalendarFlyout.Win;
+
+namespace CalendarFlyout.UI
+{
+    public partial class AddEventWindow : Window
+    {
+        private readonly GoogleHub _google;
+        private readonly Func<Task> _onAdded;
+        private static string? _lastCalendarId; // zapamiętany wybór w tej sesji
+
+        internal AddEventWindow(GoogleHub google, DateTime day, Func<Task> onAdded)
+        {
+            InitializeComponent();
+            _google = google;
+            _onAdded = onAdded;
+
+            var cals = google.WritableCalendars.ToList();
+            CalendarBox.ItemsSource = cals;
+            CalendarBox.SelectedItem = cals.FirstOrDefault(c => c.Id == _lastCalendarId)
+                                       ?? cals.FirstOrDefault(c => c.Enabled)
+                                       ?? cals.FirstOrDefault();
+
+            StartDate.SelectedDate = day.Date;
+            EndDate.SelectedDate = day.Date;
+            if (day.Date == DateTime.Today)
+            {
+                // najbliższa pełna godzina
+                var next = DateTime.Now.AddHours(1);
+                StartTime.Text = next.ToString("HH:00", CultureInfo.InvariantCulture);
+                EndTime.Text = next.AddHours(1).ToString("HH:00", CultureInfo.InvariantCulture);
+                if (next.Date != DateTime.Today) { StartDate.SelectedDate = next.Date; EndDate.SelectedDate = next.Date; }
+            }
+            StartDate.SelectedDateChanged += (_, _) =>
+            {
+                if (StartDate.SelectedDate is { } s && (EndDate.SelectedDate == null || EndDate.SelectedDate < s)) EndDate.SelectedDate = s;
+            };
+
+            if (cals.Count == 0)
+            {
+                Fail("Brak kalendarzy Google z prawem zapisu. Połącz konto w Ustawieniach.");
+                SaveButton.IsEnabled = false;
+            }
+            Loaded += (_, _) => TitleBox.Focus();
+        }
+
+        private void AllDay_Changed(object sender, RoutedEventArgs e)
+        {
+            var v = AllDayBox.IsChecked == true ? Visibility.Hidden : Visibility.Visible;
+            StartTime.Visibility = v; EndTime.Visibility = v;
+            StartTimeLabel.Visibility = v; EndTimeLabel.Visibility = v;
+        }
+
+        private static bool TryTime(string s, out TimeSpan t)
+        {
+            s = s.Trim().Replace('.', ':');
+            if (!s.Contains(':') && int.TryParse(s, out var h) && h is >= 0 and <= 23) { t = TimeSpan.FromHours(h); return true; }
+            return TimeSpan.TryParseExact(s, new[] { @"h\:mm", @"hh\:mm" }, CultureInfo.InvariantCulture, out t) && t < TimeSpan.FromDays(1);
+        }
+
+        private async void Save_Click(object sender, RoutedEventArgs e)
+        {
+            if (CalendarBox.SelectedItem is not GoogleCalendarSelection cal) { Fail("Wybierz kalendarz."); return; }
+            if (string.IsNullOrWhiteSpace(TitleBox.Text)) { Fail("Podaj tytuł."); return; }
+            if (StartDate.SelectedDate is not { } sd || EndDate.SelectedDate is not { } ed) { Fail("Wybierz daty."); return; }
+
+            NewEvent ev;
+            if (AllDayBox.IsChecked == true)
+            {
+                if (ed < sd) { Fail("Koniec przed początkiem."); return; }
+                ev = new NewEvent { Title = TitleBox.Text, Start = sd.Date, End = ed.Date, AllDay = true, Location = LocationBox.Text, Description = DescriptionBox.Text };
+            }
+            else
+            {
+                if (!TryTime(StartTime.Text, out var st) || !TryTime(EndTime.Text, out var et)) { Fail("Godzina w formacie GG:MM, np. 9:30."); return; }
+                var start = sd.Date + st;
+                var end = ed.Date + et;
+                if (end <= start) { Fail("Koniec musi być po początku."); return; }
+                ev = new NewEvent { Title = TitleBox.Text, Start = start, End = end, Location = LocationBox.Text, Description = DescriptionBox.Text };
+            }
+
+            SaveButton.IsEnabled = false;
+            StatusText.Foreground = Brushes.LightGray;
+            StatusText.Text = "Zapisywanie…";
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                await _google.CreateEventAsync(cal.Id, ev, cts.Token);
+                _lastCalendarId = cal.Id;
+                await _onAdded();
+                Close();
+            }
+            catch (ArgumentException ex) { Fail(ex.Message); }
+            catch (GoogleAuthException ex) { Fail(ex.Message); }
+            catch (GoogleApiException ex) { Fail("Google: " + ex.Message); }
+            catch (Exception ex) { ErrorLog.Write(ex); Fail("Nie udało się dodać wydarzenia (" + ex.GetType().Name + ")."); }
+            finally { SaveButton.IsEnabled = true; }
+        }
+
+        private void Fail(string msg)
+        {
+            StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x99, 0x80));
+            StatusText.Text = msg;
+        }
+    }
+}

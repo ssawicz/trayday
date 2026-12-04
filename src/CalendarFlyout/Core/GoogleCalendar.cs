@@ -1,0 +1,310 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace CalendarFlyout.Core
+{
+    public sealed class GoogleCalendarInfo
+    {
+        public string Id { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string Color { get; init; } = "#039BE5";
+        public string AccessRole { get; init; } = "reader";
+        public bool Primary { get; init; }
+        public bool Selected { get; init; }
+        public bool CanWrite => AccessRole is "owner" or "writer";
+    }
+
+    public sealed class NewEvent
+    {
+        public string Title { get; init; } = "";
+        public DateTime Start { get; init; }
+        /// <summary>Dla całodniowych: dzień końcowy WŁĄCZNIE (zamieniany na wyłączny przy wysyłce).</summary>
+        public DateTime End { get; init; }
+        public bool AllDay { get; init; }
+        public string? Location { get; init; }
+        public string? Description { get; init; }
+    }
+
+    public sealed class GoogleApiException : Exception
+    {
+        public int Status { get; }
+        public GoogleApiException(int status, string message) : base(message) { Status = status; }
+    }
+
+    /// <summary>Minimalny klient REST Google Calendar API v3 (bez bibliotek Google).</summary>
+    public sealed class GoogleCalendarClient
+    {
+        internal const string Base = "https://www.googleapis.com/calendar/v3";
+        private readonly GoogleAuth _auth;
+        private readonly HttpClient _http;
+
+        public GoogleCalendarClient(GoogleAuth auth, HttpClient http)
+        {
+            _auth = auth;
+            _http = http;
+        }
+
+        public async Task<List<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken ct)
+        {
+            var result = new List<GoogleCalendarInfo>();
+            string? page = null;
+            do
+            {
+                var url = Base + "/users/me/calendarList?maxResults=250" +
+                          "&fields=" + Uri.EscapeDataString("items(id,summary,summaryOverride,backgroundColor,accessRole,primary,selected),nextPageToken") +
+                          (page != null ? "&pageToken=" + Uri.EscapeDataString(page) : "");
+                using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
+                if (doc.RootElement.TryGetProperty("items", out var items))
+                {
+                    foreach (var it in items.EnumerateArray())
+                    {
+                        result.Add(new GoogleCalendarInfo
+                        {
+                            Id = Str(it, "id") ?? "",
+                            Name = Str(it, "summaryOverride") ?? Str(it, "summary") ?? "(bez nazwy)",
+                            Color = Str(it, "backgroundColor") ?? "#039BE5",
+                            AccessRole = Str(it, "accessRole") ?? "reader",
+                            Primary = Bool(it, "primary"),
+                            Selected = Bool(it, "selected"),
+                        });
+                    }
+                }
+                page = Str(doc.RootElement, "nextPageToken");
+            } while (page != null);
+            return result.Where(c => c.Id.Length > 0).OrderByDescending(c => c.Primary).ThenBy(c => c.Name, StringComparer.CurrentCulture).ToList();
+        }
+
+        public async Task<List<CalEvent>> ListEventsAsync(string calendarId, DateTime from, DateTime to, CancellationToken ct)
+        {
+            var result = new List<CalEvent>();
+            string? page = null;
+            int pages = 0;
+            do
+            {
+                var url = Base + "/calendars/" + Uri.EscapeDataString(calendarId) + "/events" +
+                          "?singleEvents=true&orderBy=startTime&maxResults=2500" +
+                          "&timeMin=" + Uri.EscapeDataString(Rfc3339(from)) +
+                          "&timeMax=" + Uri.EscapeDataString(Rfc3339(to)) +
+                          "&fields=" + Uri.EscapeDataString("items(id,status,summary,location,description,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri))),nextPageToken") +
+                          (page != null ? "&pageToken=" + Uri.EscapeDataString(page) : "");
+                using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
+                if (doc.RootElement.TryGetProperty("items", out var items))
+                    foreach (var it in items.EnumerateArray())
+                        if (ParseEvent(it) is { } e) result.Add(e);
+                page = Str(doc.RootElement, "nextPageToken");
+            } while (page != null && ++pages < 20);
+            return result;
+        }
+
+        public async Task CreateEventAsync(string calendarId, NewEvent e, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(e.Title)) throw new ArgumentException("Podaj tytuł.");
+            var body = new Dictionary<string, object?>
+            {
+                ["summary"] = e.Title.Trim(),
+            };
+            if (!string.IsNullOrWhiteSpace(e.Location)) body["location"] = e.Location.Trim();
+            if (!string.IsNullOrWhiteSpace(e.Description)) body["description"] = e.Description.Trim();
+            if (e.AllDay)
+            {
+                if (e.End.Date < e.Start.Date) throw new ArgumentException("Data końca jest wcześniejsza niż początek.");
+                body["start"] = new Dictionary<string, string> { ["date"] = e.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
+                body["end"] = new Dictionary<string, string> { ["date"] = e.End.Date.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
+            }
+            else
+            {
+                if (e.End <= e.Start) throw new ArgumentException("Koniec musi być po początku.");
+                body["start"] = new Dictionary<string, string> { ["dateTime"] = Rfc3339(e.Start) };
+                body["end"] = new Dictionary<string, string> { ["dateTime"] = Rfc3339(e.End) };
+            }
+
+            var url = Base + "/calendars/" + Uri.EscapeDataString(calendarId) + "/events";
+            var json = JsonSerializer.Serialize(body);
+            using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            }, ct).ConfigureAwait(false);
+        }
+
+        // ------------------------------------------------------------------ HTTP
+
+        private async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct)
+        {
+            using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct).ConfigureAwait(false);
+            var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+        }
+
+        private async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> factory, CancellationToken ct)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                using var req = factory();
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await _auth.GetAccessTokenAsync(ct).ConfigureAwait(false));
+                var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+                if (resp.IsSuccessStatusCode) return resp;
+
+                var status = (int)resp.StatusCode;
+                var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                resp.Dispose();
+                if (status == 401 && attempt == 0) { _auth.Invalidate(); continue; }
+                throw new GoogleApiException(status, $"HTTP {status}" + (ApiMessage(text) is { } m ? ": " + m : ""));
+            }
+        }
+
+        private static string? ApiMessage(string json)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.Object && e.TryGetProperty("message", out var m))
+                {
+                    var s = m.GetString();
+                    return s is { Length: > 200 } ? s[..200] : s;
+                }
+            }
+            catch (JsonException) { }
+            return null;
+        }
+
+        // ------------------------------------------------------------------ parsing
+
+        internal static CalEvent? ParseEvent(JsonElement it)
+        {
+            if (Str(it, "status") == "cancelled") return null;
+            if (!it.TryGetProperty("start", out var s) || !it.TryGetProperty("end", out var en)) return null;
+
+            bool allDay = Str(s, "date") != null;
+            DateTime start, end;
+            if (allDay)
+            {
+                start = DateTime.ParseExact(Str(s, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                end = Str(en, "date") is { } ed ? DateTime.ParseExact(ed, "yyyy-MM-dd", CultureInfo.InvariantCulture) : start.AddDays(1);
+            }
+            else
+            {
+                var sdt = Str(s, "dateTime");
+                var edt = Str(en, "dateTime");
+                if (sdt == null) return null;
+                start = ToLocal(sdt);
+                end = edt != null ? ToLocal(edt) : start;
+                if (end < start) end = start;
+            }
+
+            string? video = null;
+            if (it.TryGetProperty("conferenceData", out var cd) && cd.TryGetProperty("entryPoints", out var eps))
+                foreach (var ep in eps.EnumerateArray())
+                    if (Str(ep, "entryPointType") == "video") { video = Str(ep, "uri"); break; }
+
+            var location = Str(it, "location");
+            var description = Str(it, "description");
+            return new CalEvent
+            {
+                Title = string.IsNullOrWhiteSpace(Str(it, "summary")) ? "(bez tytułu)" : Str(it, "summary")!,
+                Start = start,
+                End = end,
+                AllDay = allDay,
+                Location = location,
+                Description = LinkExtractor.StripHtml(description),
+                JoinUrl = LinkExtractor.FindJoinUrl(Str(it, "hangoutLink"), video, location, description),
+                Uid = Str(it, "id"),
+            };
+        }
+
+        private static DateTime ToLocal(string rfc3339)
+        {
+            var dto = DateTimeOffset.Parse(rfc3339, CultureInfo.InvariantCulture, DateTimeStyles.None);
+            return DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(dto, TimeZoneInfo.Local).DateTime, DateTimeKind.Unspecified);
+        }
+
+        /// <summary>Czas lokalny komputera → RFC 3339 z przesunięciem (np. 2026-11-03T10:00:00+01:00).</summary>
+        internal static string Rfc3339(DateTime local)
+        {
+            var offset = TimeZoneInfo.Local.GetUtcOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified));
+            return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), offset).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
+        }
+
+        private static string? Str(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+        private static bool Bool(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+    }
+
+    /// <summary>Jeden kalendarz z konta Google jako źródło widżetu. Pobiera okno: poprzedni miesiąc … +6 miesięcy.</summary>
+    public sealed class GoogleCalendarSource : ICalendarSource
+    {
+        private readonly string _calendarId;
+        private readonly GoogleCalendarClient _client;
+        private readonly ITextCache _cache;
+
+        public string Id { get; }
+        public string Name { get; }
+        public string Color { get; }
+        public string? LastError { get; private set; }
+        public bool FromCache { get; private set; }
+
+        public GoogleCalendarSource(string calendarId, string name, string color, GoogleCalendarClient client, ITextCache cache)
+        {
+            _calendarId = calendarId;
+            Id = "g:" + calendarId;
+            Name = name;
+            Color = color;
+            _client = client;
+            _cache = cache;
+        }
+
+        public async Task<IEventProvider> LoadAsync(CancellationToken ct)
+        {
+            var today = DateTime.Today;
+            var from = new DateTime(today.Year, today.Month, 1).AddMonths(-1);
+            var to = from.AddMonths(8);
+            try
+            {
+                var events = await _client.ListEventsAsync(_calendarId, from, to, ct).ConfigureAwait(false);
+                try { _cache.Write(Id, JsonSerializer.Serialize(events)); } catch { }
+                LastError = null;
+                FromCache = false;
+                return new ListEventProvider(events);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LastError = ex switch
+                {
+                    GoogleAuthException a => a.Message,
+                    GoogleApiException g => g.Message,
+                    TaskCanceledException => "przekroczono czas",
+                    HttpRequestException => "brak połączenia",
+                    _ => "błąd: " + ex.GetType().Name,
+                };
+                List<CalEvent>? cached = null;
+                try { if (_cache.Read(Id) is { } txt) cached = JsonSerializer.Deserialize<List<CalEvent>>(txt); } catch { }
+                FromCache = cached != null;
+                return new ListEventProvider(cached ?? new List<CalEvent>());
+            }
+        }
+    }
+
+    public sealed class ListEventProvider : IEventProvider
+    {
+        private readonly List<CalEvent> _events;
+        public ListEventProvider(List<CalEvent> events) => _events = events;
+        public string? CalendarName => null;
+
+        public IReadOnlyList<CalEvent> GetEvents(DateTime from, DateTime to) =>
+            _events.Where(e => e.End > e.Start ? e.Start < to && e.End > from : e.Start >= from && e.Start < to).ToList();
+    }
+}

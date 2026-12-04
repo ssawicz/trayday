@@ -1,0 +1,217 @@
+using System;
+using System.Linq;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using CalendarFlyout.Core;
+using CalendarFlyout.Win;
+
+namespace CalendarFlyout.UI
+{
+    public partial class SettingsWindow : Window
+    {
+        // paleta kolorów Kalendarza Google
+        private static readonly (string Name, string Hex)[] Palette =
+        {
+            ("Pomidor", "#D50000"), ("Flaming", "#E67C73"), ("Mandarynka", "#F4511E"), ("Banan", "#F6BF26"),
+            ("Szałwia", "#33B679"), ("Bazylia", "#0B8043"), ("Paw", "#039BE5"), ("Borówka", "#3F51B5"),
+            ("Lawenda", "#7986CB"), ("Winogrono", "#8E24AA"), ("Grafit", "#616161"),
+        };
+        private static readonly Regex HexRx = new("^#[0-9A-Fa-f]{6}$");
+
+        private readonly AppSettings _settings;
+        private readonly SettingsStore _store;
+        private readonly ITextCache _cache;
+        private readonly HttpClient _http;
+        private readonly Func<Task> _onChanged;
+        private readonly GoogleHub _google;
+        private CalendarConfig? _editing;
+        private bool _loading;
+
+        internal SettingsWindow(AppSettings settings, SettingsStore store, ITextCache cache, HttpClient http, GoogleHub google, Func<Task> onChanged)
+        {
+            InitializeComponent();
+            _google = google;
+            _settings = settings;
+            _store = store;
+            _cache = cache;
+            _http = http;
+            _onChanged = onChanged;
+
+            foreach (var (name, hex) in Palette)
+            {
+                var b = new Button
+                {
+                    Width = 22, Height = 22, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(0, 0, 4, 0),
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)),
+                    BorderThickness = new Thickness(0), ToolTip = name,
+                };
+                b.Click += (_, _) => ColorBox.Text = hex;
+                ColorPanel.Children.Add(b);
+            }
+
+            _loading = true;
+            try { AutoStartBox.IsChecked = AutoStart.IsEnabled(); } catch { AutoStartBox.IsChecked = false; }
+            _loading = false;
+
+            RefreshList();
+            if (_settings.Calendars.Count > 0) CalList.SelectedIndex = 0;
+            else StartNew();
+
+            Closed += (_, _) => _googleCts?.Cancel();
+            RenderGoogle();
+        }
+
+        private void RefreshList(string? selectId = null)
+        {
+            CalList.Items.Clear();
+            foreach (var c in _settings.Calendars)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 3, 4, 3) };
+                row.Children.Add(new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 8, 0), Background = SafeBrush(c.Color) });
+                row.Children.Add(new TextBlock { Text = c.Name, Foreground = c.Enabled ? Brushes.White : Brushes.Gray });
+                if (!c.Enabled) row.Children.Add(new TextBlock { Text = "  (ukryty)", Foreground = Brushes.Gray });
+                var item = new ListBoxItem { Content = row, Tag = c };
+                CalList.Items.Add(item);
+                if (c.Id == selectId) CalList.SelectedItem = item;
+            }
+        }
+
+        private void CalList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (CalList.SelectedItem is ListBoxItem { Tag: CalendarConfig c }) Edit(c);
+        }
+
+        private void Edit(CalendarConfig c)
+        {
+            _editing = c;
+            NameBox.Text = c.Name;
+            ColorBox.Text = c.Color;
+            UrlBox.Clear();
+            UrlHint.Text = string.IsNullOrEmpty(c.ProtectedUrl)
+                ? "Brak zapisanego adresu."
+                : "Adres zapisany (zaszyfrowany). Zostaw puste, aby go nie zmieniać.";
+            EnabledBox.IsChecked = c.Enabled;
+            StatusText.Text = "";
+        }
+
+        private void StartNew()
+        {
+            _editing = null;
+            CalList.SelectedItem = null;
+            NameBox.Text = "";
+            ColorBox.Text = Palette[(_settings.Calendars.Count * 3 + 6) % Palette.Length].Hex;
+            UrlBox.Clear();
+            UrlHint.Text = "Wklej adres „basic.ics”, link do kalendarza Google albo kod <iframe> ze strony. Tajny adres traktuj jak hasło.";
+            EnabledBox.IsChecked = true;
+            StatusText.Text = "";
+            NameBox.Focus();
+        }
+
+        private void New_Click(object sender, RoutedEventArgs e) => StartNew();
+
+        private async void Save_Click(object sender, RoutedEventArgs e)
+        {
+            var name = NameBox.Text.Trim();
+            var color = ColorBox.Text.Trim();
+            if (name.Length == 0) { Fail("Podaj nazwę."); return; }
+            if (!HexRx.IsMatch(color)) { Fail("Kolor w formacie #RRGGBB."); return; }
+
+            string? newProtected = null;
+            if (UrlBox.Password.Length > 0)
+            {
+                try { newProtected = Dpapi.ProtectString(IcsCalendarSource.NormalizeUrl(UrlBox.Password)); }
+                catch (ArgumentException ex) { Fail(ex.Message); return; }
+            }
+            else if (_editing == null || string.IsNullOrEmpty(_editing.ProtectedUrl))
+            {
+                Fail("Podaj adres iCal.");
+                return;
+            }
+
+            var c = _editing ?? new CalendarConfig();
+            c.Name = name;
+            c.Color = color.ToUpperInvariant();
+            c.Enabled = EnabledBox.IsChecked == true;
+            if (newProtected != null)
+            {
+                c.ProtectedUrl = newProtected;
+                _cache.Delete(c.Id); // nowy adres = stary cache nieaktualny
+            }
+            if (_editing == null) _settings.Calendars.Add(c);
+
+            try { _store.Save(_settings); }
+            catch (Exception ex) { ErrorLog.Write(ex); Fail("Nie udało się zapisać ustawień."); return; }
+
+            UrlBox.Clear();
+            RefreshList(c.Id);
+            Edit(c);
+            Ok("Zapisano. Odświeżam…");
+            await _onChanged();
+            Ok("Zapisano.");
+        }
+
+        private async void Delete_Click(object sender, RoutedEventArgs e)
+        {
+            if (_editing == null) return;
+            var r = MessageBox.Show(this, $"Usunąć kalendarz „{_editing.Name}”? Zapisany adres i pamięć podręczna zostaną skasowane.",
+                "Usuń kalendarz", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (r != MessageBoxResult.Yes) return;
+
+            _settings.Calendars.Remove(_editing);
+            _cache.Delete(_editing.Id);
+            _store.Save(_settings);
+            RefreshList();
+            if (_settings.Calendars.Count > 0) CalList.SelectedIndex = 0; else StartNew();
+            await _onChanged();
+        }
+
+        private async void Test_Click(object sender, RoutedEventArgs e)
+        {
+            string? url = UrlBox.Password.Length > 0 ? UrlBox.Password : Dpapi.TryUnprotectString(_editing?.ProtectedUrl);
+            if (string.IsNullOrWhiteSpace(url)) { Fail("Brak adresu do przetestowania."); return; }
+            try { url = IcsCalendarSource.NormalizeUrl(url); }
+            catch (ArgumentException ex) { Fail(ex.Message); return; }
+
+            StatusText.Foreground = Brushes.LightGray;
+            StatusText.Text = "Pobieranie…";
+            var captured = url;
+            var src = new IcsCalendarSource("test", "test", "#000000", () => captured, NullTextCache.Instance, _http);
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+                var prov = await src.LoadAsync(cts.Token);
+                if (src.LastError != null) { Fail("Błąd: " + src.LastError); return; }
+                var count = prov.GetEvents(DateTime.Today, DateTime.Today.AddDays(30)).Count;
+                if (NameBox.Text.Trim().Length == 0 && !string.IsNullOrWhiteSpace(prov.CalendarName)) NameBox.Text = prov.CalendarName;
+                Ok($"OK: „{prov.CalendarName ?? "bez nazwy"}”, wydarzeń w ciągu 30 dni: {count}.");
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); Fail("Błąd testu."); }
+        }
+
+        private void AutoStart_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            try { AutoStart.Set(AutoStartBox.IsChecked == true); }
+            catch (Exception ex) { ErrorLog.Write(ex); Fail("Nie udało się zmienić autostartu."); }
+        }
+
+        private void ColorBox_TextChanged(object sender, TextChangedEventArgs e) =>
+            ColorPreview.Background = HexRx.IsMatch(ColorBox.Text.Trim()) ? SafeBrush(ColorBox.Text.Trim()) : Brushes.Transparent;
+
+        private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+        private void Fail(string msg) { StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x99, 0x80)); StatusText.Text = msg; }
+        private void Ok(string msg) { StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x8C, 0xE0, 0x9C)); StatusText.Text = msg; }
+
+        private static Brush SafeBrush(string hex)
+        {
+            try { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); }
+            catch { return Brushes.Gray; }
+        }
+    }
+}
