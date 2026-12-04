@@ -71,7 +71,7 @@ namespace CalendarFlyout.Win
 
             _icon = new NotifyIcon
             {
-                Text = "Kalendarz (Win+Shift+K)",
+                Text = "TrayDay (Win+Shift+K)",
                 ContextMenuStrip = menu,
                 Visible = true,
             };

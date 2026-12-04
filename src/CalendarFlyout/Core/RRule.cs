@@ -31,27 +31,34 @@ namespace CalendarFlyout.Core
                 switch (key)
                 {
                     case "FREQ": r.Freq = val.ToUpperInvariant(); break;
-                    case "INTERVAL": r.Interval = Math.Max(1, ParseInt(val)); break;
-                    case "COUNT": r.Count = Math.Max(0, ParseInt(val)); break;
+                    // Treść .ics może pochodzić od obcych osób: zepsute liczby nie rzucają wyjątków,
+                    // a listy BY* są ograniczone do sensownych wartości (bez duplikatów), żeby nie mnożyć pracy.
+                    case "INTERVAL": r.Interval = TryParseInt(val, out var iv) && iv >= 1 ? iv : 1; break;
+                    case "COUNT": r.Count = TryParseInt(val, out var cv) ? Math.Max(0, cv) : null; break;
                     case "UNTIL": r.Until = val; break;
                     case "BYDAY":
                         foreach (var d in val.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                            if (TryParseByDay(d.Trim(), out var bd)) r.ByDay.Add(bd);
+                            if (TryParseByDay(d.Trim(), out var bd) && bd.Item1 is >= -53 and <= 53 && !r.ByDay.Contains(bd)) r.ByDay.Add(bd);
                         break;
-                    case "BYMONTHDAY": r.ByMonthDay.AddRange(ParseList(val)); break;
-                    case "BYMONTH": r.ByMonth.AddRange(ParseList(val)); break;
-                    case "BYSETPOS": r.BySetPos.AddRange(ParseList(val)); break;
+                    case "BYMONTHDAY": AddList(r.ByMonthDay, val, 31); break;
+                    case "BYMONTH": AddList(r.ByMonth, val, 12, allowNegative: false); break;
+                    case "BYSETPOS": AddList(r.BySetPos, val, 366); break;
                 }
             }
             return r;
         }
 
-        private static int ParseInt(string s) => int.Parse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        private static bool TryParseInt(string s, out int v) =>
+            int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v);
 
-        private static IEnumerable<int> ParseList(string s) =>
-            s.Split(',', StringSplitOptions.RemoveEmptyEntries)
-             .Select(x => int.TryParse(x.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var v) ? v : 0)
-             .Where(v => v != 0);
+        private static void AddList(List<int> target, string s, int max, bool allowNegative = true)
+        {
+            foreach (var x in s.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!TryParseInt(x.Trim(), out var v) || v == 0 || v > max || v < (allowNegative ? -max : 1)) continue;
+                if (!target.Contains(v)) target.Add(v);
+            }
+        }
 
         private static bool TryParseByDay(string s, out (int, DayOfWeek) result)
         {

@@ -122,6 +122,27 @@ await svc.RefreshAsync(CancellationToken.None);
 var merged = svc.GetEvents(new DateTime(2026, 11, 2), new DateTime(2026, 11, 3));
 Check("serwis: kolor i nazwa", merged.Count > 0 && merged.All(e => e.Color == "#D50000" && e.CalendarName == "Praca"));
 
+// zepsute / złośliwe .ics z obcego kalendarza: nic nie może wywrócić reszty ani zawiesić panelu
+var hostileDays = string.Join(",", Enumerable.Range(0, 5000).Select(i => $"{(i % 5) + 1}MO"));
+var hostileMd = string.Join(",", Enumerable.Range(0, 5000).Select(i => (i % 28) + 1));
+const string okEvent = "BEGIN:VEVENT\r\nUID:ok\r\nDTSTART:20261110T090000Z\r\nDTEND:20261110T100000Z\r\nSUMMARY:Dobre\r\nEND:VEVENT\r\n";
+var hostile = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + okEvent +
+"BEGIN:VEVENT\r\nUID:h1\r\nDTSTART:20261101T090000Z\r\nRRULE:FREQ=DAILY;INTERVAL=abc;COUNT=99999999999\r\nSUMMARY:Zly interval\r\nEND:VEVENT\r\n" +
+"BEGIN:VEVENT\r\nUID:h2\r\nDTSTART:20261101T090000Z\r\nDURATION:P99999999999999999999D\r\nSUMMARY:Ogromny czas\r\nEND:VEVENT\r\n" +
+"BEGIN:VEVENT\r\nUID:h3\r\nDTSTART:99991231T230000Z\r\nDURATION:P3000D\r\nSUMMARY:Koniec swiata\r\nEND:VEVENT\r\n" +
+$"BEGIN:VEVENT\r\nUID:h4\r\nDTSTART:00010101T090000Z\r\nRRULE:FREQ=MONTHLY;BYDAY={hostileDays};BYMONTHDAY={hostileMd};BYSETPOS={hostileMd}\r\nSUMMARY:Lista\r\nEND:VEVENT\r\n" +
+"END:VCALENDAR\r\n";
+var hostileSw = System.Diagnostics.Stopwatch.StartNew();
+System.Collections.Generic.IReadOnlyList<CalEvent>? hostileEvents = null;
+string? hostileError = null;
+try { hostileEvents = IcsCalendar.Parse(hostile).GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)); }
+catch (Exception ex) { hostileError = ex.GetType().Name + ": " + ex.Message; }
+hostileSw.Stop();
+Check("złośliwe .ics: bez wyjątku", hostileError == null, hostileError);
+Check("złośliwe .ics: dobre wydarzenie nadal widać", hostileEvents?.Any(e => e.Title == "Dobre") == true);
+Check("złośliwe .ics: zły INTERVAL = 1", hostileEvents?.Count(e => e.Title == "Zly interval") == 30, hostileEvents?.Count(e => e.Title == "Zly interval").ToString());
+Check("złośliwe .ics: szybko (< 3 s)", hostileSw.ElapsedMilliseconds < 3000, hostileSw.ElapsedMilliseconds + " ms");
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 

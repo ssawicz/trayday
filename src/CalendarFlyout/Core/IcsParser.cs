@@ -156,7 +156,7 @@ namespace CalendarFlyout.Core
                         case "RECURRENCE-ID": cur.RecurrenceId = ParseTime(value, prm, defaultZone); break;
                     }
                 }
-                catch (FormatException)
+                catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
                 {
                     // pojedyncza uszkodzona właściwość nie może wywrócić całego kalendarza
                 }
@@ -283,14 +283,20 @@ namespace CalendarFlyout.Core
         {
             var m = DurationRx.Match(value.Trim().ToUpperInvariant());
             if (!m.Success) throw new FormatException("DURATION");
-            int G(int i) => m.Groups[i].Success ? int.Parse(m.Groups[i].Value, CultureInfo.InvariantCulture) : 0;
-            var ts = new TimeSpan(G(2) * 7 + G(3), G(4), G(5), G(6));
+            // long + limit: obce .ics z gigantyczną wartością nie może wywołać przepełnienia
+            long G(int i) => !m.Groups[i].Success ? 0
+                : long.TryParse(m.Groups[i].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var v) && v <= MaxDurationSeconds ? v
+                : throw new FormatException("DURATION");
+            long seconds = (G(2) * 7 + G(3)) * 86400 + G(4) * 3600 + G(5) * 60 + G(6);
+            if (seconds > MaxDurationSeconds) throw new FormatException("DURATION");
+            var ts = TimeSpan.FromSeconds(seconds);
             return m.Groups[1].Value == "-" ? -ts : ts;
         }
 
         // ------------------------------------------------------------------ expansion
 
         private const int MaxOccurrencesPerEvent = 5000;
+        private const long MaxDurationSeconds = 3660L * 86400; // ok. 10 lat
 
         public IReadOnlyList<CalEvent> GetEvents(DateTime from, DateTime to)
         {
@@ -309,6 +315,27 @@ namespace CalendarFlyout.Core
 
             foreach (var ev in Events)
             {
+                try { ExpandEvent(ev, overridden, result, from, to); }
+                catch (Exception ex) when (ex is ArgumentException or OverflowException or FormatException)
+                {
+                    // wydarzenie z datami poza zakresem itp. pomijamy, reszta kalendarza działa
+                }
+            }
+
+            result.Sort((a, b) =>
+            {
+                int c = a.Start.Date.CompareTo(b.Start.Date);
+                if (c != 0) return c;
+                if (a.AllDay != b.AllDay) return a.AllDay ? -1 : 1;
+                c = a.Start.CompareTo(b.Start);
+                return c != 0 ? c : string.Compare(a.Title, b.Title, StringComparison.CurrentCulture);
+            });
+            return result;
+        }
+
+        private static void ExpandEvent(IcsEvent ev, Dictionary<string, HashSet<long>> overridden, List<CalEvent> result, DateTime from, DateTime to)
+        {
+            {
                 bool cancelled = ev.Status == "CANCELLED";
                 var startLocal = ev.Start.ToLocal();
                 var endLocal = ComputeEnd(ev, startLocal);
@@ -317,9 +344,9 @@ namespace CalendarFlyout.Core
                 if (ev.RecurrenceId != null || (ev.RRule == null && ev.RDates.Count == 0))
                 {
                     if (!cancelled) AddIfOverlaps(result, ev, startLocal, startLocal + length, from, to);
-                    continue;
+                    return;
                 }
-                if (cancelled) continue;
+                if (cancelled) return;
 
                 var excluded = new HashSet<long>(ev.ExDates.Select(x => Key(x.ToLocal())));
                 if (ev.Uid != null && overridden.TryGetValue(ev.Uid, out var ov)) excluded.UnionWith(ov);
@@ -360,16 +387,6 @@ namespace CalendarFlyout.Core
                     AddIfOverlaps(result, ev, occLocal, occLocal + length, from, to);
                 }
             }
-
-            result.Sort((a, b) =>
-            {
-                int c = a.Start.Date.CompareTo(b.Start.Date);
-                if (c != 0) return c;
-                if (a.AllDay != b.AllDay) return a.AllDay ? -1 : 1;
-                c = a.Start.CompareTo(b.Start);
-                return c != 0 ? c : string.Compare(a.Title, b.Title, StringComparison.CurrentCulture);
-            });
-            return result;
         }
 
         private static long Key(DateTime local) => local.Ticks / TimeSpan.TicksPerMinute;

@@ -32,7 +32,7 @@ echo Buduje instalator...
 if errorlevel 1 goto :fail
 
 echo.
-echo Gotowe: %~dp0dist\CalendarFlyout-Setup-1.0.0.exe
+echo Gotowe: %~dp0dist\TrayDay-Setup-1.0.0.exe
 endlocal
 exit /b 0
 

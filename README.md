@@ -1,4 +1,6 @@
-# Calendar Flyout
+# TrayDay
+
+*Kalendarz w zasobniku Windows: zerknij na plan dnia jednym kliknięciem w zegar.*
 
 Panel kalendarza nad zegarem w Windows 11: siatka miesiąca, agenda na 7 dni, kolory kalendarzy, przycisk „Dołącz” dla Teams/Meet/ClickMeeting/Zoom.
 Otwiera się z ikony w zasobniku (pokazuje dzisiejszy dzień) albo skrótem **Win+Shift+K**. Zamyka się po kliknięciu obok lub klawiszem Esc.
@@ -13,14 +15,14 @@ Otwiera się z ikony w zasobniku (pokazuje dzisiejszy dzień) albo skrótem **Wi
 
 ## 1. Instalacja
 
-Pobierz `CalendarFlyout-Setup-….exe` z zakładki [Releases](../../releases) i uruchom.
+Pobierz `TrayDay-Setup-….exe` z zakładki [Releases](../../releases) i uruchom.
 Instalator nie wymaga uprawnień administratora i ma w środku .NET, więc nic więcej nie trzeba instalować.
-Program trafia do `%LOCALAPPDATA%\Programs\Calendar Flyout`, dostaje skrót w menu Start i opcjonalnie autostart.
+Program trafia do `%LOCALAPPDATA%\Programs\TrayDay`, dostaje skrót w menu Start i opcjonalnie autostart.
 
 Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może pokazać „System Windows ochronił ten komputer”.
 Kliknij **Więcej informacji → Uruchom mimo to**. Jeśli wolisz, zbuduj program sam ze źródeł (punkt 6).
 
-Odinstalowanie: **Ustawienia → Aplikacje → Calendar Flyout**. Deinstalator pyta, czy usunąć też ustawienia (domyślnie zostają).
+Odinstalowanie: **Ustawienia → Aplikacje → TrayDay**. Deinstalator pyta, czy usunąć też ustawienia (domyślnie zostają).
 
 ## 2. Adresy iCal z Google
 
@@ -48,10 +50,10 @@ Google Calendar API nie ma opłat, obowiązują tylko limity zapytań (program z
 
 ### Jednorazowa konfiguracja w Google Cloud (ok. 10 minut)
 
-1. Wejdź na https://console.cloud.google.com zalogowany na konto Google, którego kalendarz chcesz widzieć → u góry wybór projektu → **Nowy projekt**, np. „Kalendarz widżet”.
+1. Wejdź na https://console.cloud.google.com zalogowany na konto Google, którego kalendarz chcesz widzieć → u góry wybór projektu → **Nowy projekt**, np. „TrayDay”.
 2. **Interfejsy API i usługi → Biblioteka** → wyszukaj **Google Calendar API** → **Włącz**.
 3. **Google Auth Platform** (dawniej „Ekran zgody OAuth”) → **Rozpocznij**:
-   nazwa aplikacji np. „Kalendarz widżet”, e-mail pomocy: Twój, odbiorcy: **Zewnętrzni**, e-mail kontaktowy: Twój → Utwórz.
+   nazwa aplikacji np. „TrayDay”, e-mail pomocy: Twój, odbiorcy: **Zewnętrzni**, e-mail kontaktowy: Twój → Utwórz.
 4. **Odbiorcy (Audience)** → **Opublikuj aplikację** (stan „W produkcji”).
    Ważne: w stanie „Testowanie” Google unieważnia tokeny po 7 dniach i trzeba by łączyć konto co tydzień.
    Weryfikacja przez Google nie jest potrzebna do użytku własnego; przy logowaniu pojawi się tylko ostrzeżenie o niezweryfikowanej aplikacji.
@@ -114,7 +116,7 @@ Projekt nie ma żadnych zależności NuGet.
 ### Instalator
 
 1. Jednorazowo: `winget install JRSoftware.InnoSetup --scope user`.
-2. Uruchom `installer.cmd` → `dist\CalendarFlyout-Setup-1.0.0.exe` (ok. 47 MB, .NET jest w środku).
+2. Uruchom `installer.cmd` → `dist\TrayDay-Setup-1.0.0.exe` (ok. 47 MB, .NET jest w środku).
 
 ## Licencja
 

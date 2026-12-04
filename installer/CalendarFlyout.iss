@@ -1,9 +1,9 @@
-; Instalator Calendar Flyout (Inno Setup 6).
+; Instalator TrayDay (Inno Setup 6).
 ; Budowa: installer.cmd w głównym folderze projektu.
 ; Instalacja tylko dla bieżącego użytkownika, bez uprawnień administratora:
-; program trafia do %LOCALAPPDATA%\Programs\Calendar Flyout.
+; program trafia do %LOCALAPPDATA%\Programs\TrayDay.
 
-#define AppName "Calendar Flyout"
+#define AppName "TrayDay"
 #define AppExe "CalendarFlyout.exe"
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -28,7 +28,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir=..\dist
-OutputBaseFilename=CalendarFlyout-Setup-{#AppVersion}
+OutputBaseFilename=TrayDay-Setup-{#AppVersion}
 SetupIconFile=..\src\CalendarFlyout\app.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
