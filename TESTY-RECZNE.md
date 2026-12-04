@@ -14,6 +14,7 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 
 - [ ] Instalator uruchamia się bez uprawnień administratora; SmartScreen ostrzega (instalator niepodpisany), „Uruchom mimo to” działa.
 - [ ] Kreator jest po polsku; opcje „Uruchamiaj razem z Windows” (zaznaczona) i „Ikona na pulpicie” (odznaczona) działają zgodnie z wyborem.
+- [ ] Kreator w motywie jasnym i ciemnym, przy skali 100% i 150%: ikona TrayDay w prawym górnym rogu jest cała, a przyciski „Dalej” i „Anuluj” są widoczne. Potwierdzone: ciemny, 150%, 4.12.2026 (zrzut kreatora).
 - [ ] Po instalacji jest skrót TrayDay w menu Start i wpis w Ustawienia → Aplikacje.
 - [ ] Pobrany instalator zgadza się z `SHA256SUMS` (`Get-FileHash TrayDay-Setup-<wersja>.exe`), a `gh attestation verify TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday` potwierdza pochodzenie.
 - [ ] Instalacja nowej wersji na starszą, gdy program działa: instalator zamyka program, ustawienia i kalendarze zostają.

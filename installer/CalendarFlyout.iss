@@ -34,7 +34,17 @@ UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 Compression=lzma2/ultra64
 SolidCompression=yes
-WizardStyle=modern
+; Wygląd jak program: styl Windows 11, jasny albo ciemny zależnie od ustawienia systemu.
+WizardStyle=modern dynamic windows11
+; Ikona TrayDay w prawym górnym rogu w rozmiarach dla skal 100–250%, zamiast domyślnego pudełka z płytą,
+; które przy skali 150% było przycięte przez krawędź okna. Bez rozciągania: Inno wybiera najbliższy rozmiar.
+WizardSmallImageFile=img\small-55.png,img\small-64.png,img\small-83.png,img\small-92.png,img\small-110.png,img\small-119.png,img\small-138.png
+; w trybie ciemnym Inno bierze osobny obrazek, więc podajemy ten sam (ikona ma przezroczyste tło)
+WizardSmallImageFileDynamicDark=img\small-55.png,img\small-64.png,img\small-83.png,img\small-92.png,img\small-110.png,img\small-119.png,img\small-138.png
+WizardImageStretch=no
+; Duży obrazek z ostatniej strony kreatora (też domyślny z Inno) pomijamy.
+WizardImageFile=
+WizardImageFileDynamicDark=
 CloseApplications=no
 ShowLanguageDialog=no
 

@@ -2,6 +2,25 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
+## 1.2.1 - 2026-12-04
+
+Poprawka wyglądu instalatora. Sam program się nie zmienił.
+
+### Zmiany
+
+- W prawym górnym rogu kreatora jest ikona TrayDay w rozmiarach dla skal od 100 do 250%. Domyślny obrazek Inno Setup (pudełko z płytą) był przy skali 150% przycięty przez krawędź okna.
+- Kreator ma styl Windows 11 i, tak jak program, idzie za motywem systemu: jasnym albo ciemnym.
+- Ostatnia strona kreatora nie ma już domyślnego dużego obrazka Inno Setup.
+
+### Przed aktualizacją
+
+- Instalator 1.2.1 zastępuje poprzednią wersję w miejscu. Ustawienia, adresy kalendarzy i połączenie z Google zostają.
+
+### Pliki
+
+- `TrayDay-Setup-1.2.1.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku.
+- `SHA256SUMS`: suma kontrolna instalatora.
+
 ## 1.2.0 - 2026-12-04
 
 Nowy wygląd w stylu Windows 11. Instalator nadal nie ma podpisu cyfrowego, więc SmartScreen ostrzega o nieznanym wydawcy.
