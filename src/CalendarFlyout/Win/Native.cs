@@ -178,11 +178,17 @@ namespace CalendarFlyout.Win
             return new AppSettings();
         }
 
+        // Zapis bywa wołany także z wątku w tle (nowy refresh token Microsoft), więc jeden zapis naraz.
+        private static readonly object SaveLock = new();
+
         public void Save(AppSettings s)
         {
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(s, Opts), Encoding.UTF8);
-            File.Move(tmp, FilePath, overwrite: true);
+            lock (SaveLock)
+            {
+                var tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(s, Opts), Encoding.UTF8);
+                File.Move(tmp, FilePath, overwrite: true);
+            }
         }
     }
 

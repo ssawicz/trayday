@@ -2,23 +2,27 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
-## 1.2.1 - 2026-12-04
+## 1.3.0 - 2026-12-04
 
-Poprawka wyglądu instalatora. Sam program się nie zmienił.
+Kalendarze Outlooka i spotkania z Teams po zalogowaniu kontem Microsoft, a do tego poprawiony wygląd instalatora.
+
+Połączenie z Microsoftem jest sprawdzone testami na atrapie serwerów Microsoftu, ale jeszcze nie z prawdziwym kontem. Lista rzeczy do przejścia ręcznie jest w `TESTY-RECZNE.md`.
 
 ### Zmiany
 
-- W prawym górnym rogu kreatora jest ikona TrayDay w rozmiarach dla skal od 100 do 250%. Domyślny obrazek Inno Setup (pudełko z płytą) był przy skali 150% przycięty przez krawędź okna.
-- Kreator ma styl Windows 11 i, tak jak program, idzie za motywem systemu: jasnym albo ciemnym.
-- Ostatnia strona kreatora nie ma już domyślnego dużego obrazka Inno Setup.
+- Nowa karta „Konto Microsoft” w Ustawieniach. Po zalogowaniu kontem Outlook.com, Microsoft 365, służbowym albo szkolnym panel pokazuje wydarzenia z wybranych kalendarzy Outlooka, a spotkania z Teams mają przycisk „Dołącz”. Program ma dostęp tylko do odczytu (`Calendars.Read`).
+- Do połączenia potrzebny jest identyfikator aplikacji zarejestrowanej w Microsoft Entra. Rejestrację opisuje README; robi się ją raz.
+- Gdy organizacja wymaga zgody administratora na aplikację, program mówi to wprost i podpowiada link ICS z Outlooka jako drugą drogę.
+- W prawym górnym rogu kreatora instalacji jest ikona TrayDay w rozmiarach dla skal od 100 do 250%. Domyślny obrazek Inno Setup (pudełko z płytą) był przy skali 150% przycięty przez krawędź okna.
+- Kreator instalacji ma styl Windows 11 i, tak jak program, idzie za motywem systemu. Ostatnia strona nie ma już domyślnego dużego obrazka Inno Setup.
 
 ### Przed aktualizacją
 
-- Instalator 1.2.1 zastępuje poprzednią wersję w miejscu. Ustawienia, adresy kalendarzy i połączenie z Google zostają.
+- Instalator 1.3.0 zastępuje poprzednią wersję w miejscu. Ustawienia, adresy kalendarzy i połączenie z Google zostają.
 
 ### Pliki
 
-- `TrayDay-Setup-1.2.1.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku.
+- `TrayDay-Setup-1.3.0.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku.
 - `SHA256SUMS`: suma kontrolna instalatora.
 
 ## 1.2.0 - 2026-12-04

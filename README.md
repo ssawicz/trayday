@@ -14,19 +14,20 @@ Panel otwiera się kliknięciem ikony w zasobniku (ikona pokazuje dzisiejszy dzi
 
 Na zrzutach są przykładowe wydarzenia. Kolor kółka dzisiejszego dnia i przycisku „Dołącz” to kolor akcentu ustawiony w Windows.
 
-Wydarzenia przychodzą z dwóch źródeł:
+Wydarzenia przychodzą z trzech źródeł:
 - z adresów iCal (.ics): Google Calendar, Outlook, USOS i każdy kalendarz, który ma adres iCal, także cudzy kalendarz publiczny;
-- z konta Google przez Google Calendar API, co daje dostęp do kalendarzy udostępnionych i pozwala dodawać wydarzenia z panelu.
+- z konta Google przez Google Calendar API, co daje dostęp do kalendarzy udostępnionych i pozwala dodawać wydarzenia z panelu;
+- z konta Microsoft przez Microsoft Graph: kalendarze Outlooka ze spotkaniami Teams (tylko odczyt).
 
 > English: a calendar flyout above the Windows 11 taskbar clock with a month grid, a 7-day agenda, calendar colors and a "Join" button for online meetings.
-> It reads iCal (.ics) feeds and, optionally, Google Calendar through your own OAuth client. The interface is in Polish.
+> It reads iCal (.ics) feeds and, optionally, Google Calendar and Outlook/Microsoft 365 (including Teams meetings) after you sign in. The interface is in Polish.
 > The installer is on the [Releases](../../releases) page. It needs Windows 10 1809 or later, x64, and no administrator rights.
 
 ## Stan projektu
 
 Bieżące wydanie i lista zmian są w [CHANGELOG.md](CHANGELOG.md). Program powstał na własny użytek i jest rozwijany na Windows 11 z kalendarzami Google.
 
-Testy automatyczne w CI obejmują parser iCal, OAuth i klienta Google API oraz sprawdzanie wersji. Instalacja i odinstalowanie były sprawdzone w trybie cichym.
+Testy automatyczne w CI obejmują parser iCal, OAuth i klientów Google API oraz Microsoft Graph, a także sprawdzanie wersji. Połączenie z prawdziwym kontem Microsoft nie było jeszcze sprawdzane. Instalacja i odinstalowanie były sprawdzone w trybie cichym.
 Nikt jeszcze nie potwierdził na innym komputerze kalendarzy z Outlooka i innych źródeł niż Google, paska zadań u góry lub z boku, monitorów z różną skalą, Windows 10 ani powiadomienia o nowej wersji.
 Lista rzeczy do sprawdzenia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TESTY-RECZNE.md). Błędy i pomysły zgłaszaj w [Issues](../../issues).
 
@@ -101,9 +102,35 @@ Google Calendar API jest bezpłatne i ma tylko limity zapytań, z których progr
 - Logowanie przekierowuje tylko na `127.0.0.1` (losowy port) i używa PKCE oraz parametru `state`.
 - Konto służbowe lub szkolne (Google Workspace) może nie zadziałać, jeśli administrator zablokował niezweryfikowane aplikacje. Użyj wtedy adresów iCal albo poproś o udostępnienie kalendarza na prywatne konto Google.
 
+## 3a. Konto Microsoft: Outlook i Teams (opcjonalnie)
+
+Po połączeniu konta Microsoft (Outlook.com, Microsoft 365, konto służbowe albo szkolne) panel pokazuje wydarzenia z kalendarzy Outlooka, w tym spotkania z Teams z przyciskiem „Dołącz”. Program ma do nich dostęp tylko do odczytu (uprawnienie `Calendars.Read` w Microsoft Graph). Wydarzeń cyklicznych nie rozwija sam: robi to serwer Microsoftu.
+
+### W programie
+
+1. W Ustawieniach, na karcie „Konto Microsoft”, wklej identyfikator aplikacji (klienta), jeśli pole jest puste (opis niżej).
+2. Kliknij „Połącz konto Microsoft” i zaloguj się w przeglądarce. Zatwierdź dostęp do kalendarzy.
+3. Zaznacz kalendarze do pokazania. Na początku włączony jest tylko kalendarz domyślny.
+
+Konto służbowe lub szkolne może wymagać zgody administratora na aplikację. Program pokaże wtedy komunikat o zgodzie administratora. Zostają dwie drogi: poprosić administratora o zgodę albo opublikować kalendarz w Outlooku i dodać go jako adres iCal (Ustawienia Outlooka, Kalendarz, Kalendarze udostępnione, „Opublikuj kalendarz”, link ICS).
+
+„Rozłącz” usuwa token i pobrane wydarzenia z komputera. Microsoft nie pozwala aplikacjom desktopowym unieważnić tokenu, więc dostęp odbierzesz całkiem na stronie konta: dla konta prywatnego na account.microsoft.com, w sekcji prywatności i aplikacji z dostępem, a dla konta służbowego lub szkolnego na myapps.microsoft.com.
+
+### Rejestracja aplikacji w Microsoft Entra (raz, około 5 minut)
+
+Aplikacja desktopowa Microsoft nie ma sekretu, tylko publiczny identyfikator. Wystarczy jedna rejestracja dla wszystkich użytkowników tej kopii programu. Do rejestracji potrzebne jest konto służbowe lub szkolne, w którego organizacji użytkownicy mogą rejestrować aplikacje, albo darmowe konto Azure.
+
+1. Wejdź na https://entra.microsoft.com, otwórz „Aplikacje”, „Rejestracje aplikacji” i kliknij „Nowa rejestracja”.
+2. Nazwa: np. „TrayDay”. Obsługiwane typy kont: „Konta w dowolnym katalogu organizacyjnym i osobiste konta Microsoft”.
+3. Identyfikator URI przekierowania: platforma „Klient publiczny/natywny (aplikacje mobilne i klasyczne)”, adres `http://localhost`. Kliknij „Zarejestruj”.
+4. W „Uprawnienia interfejsu API” dodaj uprawnienie delegowane Microsoft Graph `Calendars.Read` (`User.Read` jest dodane domyślnie i może zostać).
+5. Skopiuj „Identyfikator aplikacji (klienta)” z karty „Przegląd” i wklej go w ustawieniach TrayDay.
+
+Adres `http://localhost` musi być na platformie aplikacji mobilnych i klasycznych. Na platformie „Sieć Web” Microsoft zażąda sekretu klienta (błąd AADSTS7000218).
+
 ## 4. Bezpieczeństwo i prywatność
 
-- Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API, jeśli połączysz konto, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie nie zawiera danych z programu i można je wyłączyć w Ustawieniach („Informuj o nowych wersjach”).
+- Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API i Microsoft Graph, jeśli połączysz konta, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie nie zawiera danych z programu i można je wyłączyć w Ustawieniach („Informuj o nowych wersjach”).
 - Tajny adres iCal daje odczyt kalendarza każdemu, kto go zna, więc traktuj go jak hasło. Program zapisuje adresy tylko zaszyfrowane DPAPI (kluczem konta Windows) w `%APPDATA%\CalendarFlyout\settings.json`, nie pokazuje ich w oknie i nie zapisuje w logach.
 - Pobrane pliki .ics leżą w zaszyfrowanej pamięci podręcznej w `%LOCALAPPDATA%\CalendarFlyout\cache`, dzięki czemu program pokazuje wydarzenia także bez sieci.
 - Jeśli adres wyciekł, kliknij w Google „Resetuj” przy tajnym adresie i wklej nowy w programie.
@@ -115,12 +142,13 @@ Google Calendar API jest bezpłatne i ma tylko limity zapytań, z których progr
 
 | Ścieżka | Zawartość |
 |---|---|
-| `src/CalendarFlyout/Core` | parser iCal (RRULE, EXDATE, strefy czasowe), źródła, OAuth, klient Google i sprawdzanie wersji; bez zależności od Windows |
+| `src/CalendarFlyout/Core` | parser iCal (RRULE, EXDATE, strefy czasowe), źródła, OAuth, klienci Google i Microsoft Graph, sprawdzanie wersji; bez zależności od Windows |
 | `src/CalendarFlyout/Win` | DPAPI, ustawienia, autostart, ikona w zasobniku, skrót klawiszowy |
 | `src/CalendarFlyout/UI` | panel kalendarza, ustawienia i okno nowego wydarzenia (WPF, motyw Fluent) |
 | `installer/CalendarFlyout.iss` | skrypt instalatora (Inno Setup 6) |
 | `tests/CoreTests` | testy parsera, wersji i źródeł |
 | `tests/GoogleTests` | testy OAuth i Google API na atrapie serwera |
+| `tests/MicrosoftTests` | testy OAuth Microsoft i Microsoft Graph na atrapie serwera |
 | `docs` | strona programu i polityka prywatności |
 | `.github/workflows` | `ci` buduje i testuje przy każdym pushu, `wydanie` buduje instalator i publikuje wydanie |
 | `CHANGELOG.md`, `TESTY-RECZNE.md` | opis wydań i lista kontrolna przed wydaniem |
@@ -153,6 +181,7 @@ Numer wersji jest w jednym miejscu, w `<Version>` w `src/CalendarFlyout/Calendar
 dotnet build src\CalendarFlyout\CalendarFlyout.csproj
 dotnet run --project tests\CoreTests     # parser iCal, RRULE, złośliwe .ics, wersje
 dotnet run --project tests\GoogleTests   # OAuth i Google API na atrapie serwera
+dotnet run --project tests\MicrosoftTests   # OAuth Microsoft i Microsoft Graph na atrapie serwera
 ```
 
 Testy liczą czas lokalny w strefie Europe/Warsaw, dlatego CI przestawia na nią maszynę.

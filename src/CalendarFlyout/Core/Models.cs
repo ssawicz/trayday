@@ -97,10 +97,22 @@ namespace CalendarFlyout.Core
         public List<GoogleCalendarSelection> Calendars { get; set; } = new();
     }
 
+    public sealed class MicrosoftAccountConfig
+    {
+        /// <summary>Identyfikator aplikacji (klienta) z Microsoft Entra, gdy użytkownik podał własny. Nie jest tajny.</summary>
+        public string? ClientId { get; set; }
+        /// <summary>Refresh token zaszyfrowany DPAPI (Base64). Microsoft wymienia go przy każdym odświeżeniu.</summary>
+        public string ProtectedRefreshToken { get; set; } = "";
+        public string? AccountName { get; set; }
+        /// <summary>Wybór kalendarzy; ten sam kształt co dla Google (Id, Name, Color, Enabled, CanWrite).</summary>
+        public List<GoogleCalendarSelection> Calendars { get; set; } = new();
+    }
+
     public sealed class AppSettings
     {
         public List<CalendarConfig> Calendars { get; set; } = new();
         public GoogleAccountConfig? Google { get; set; }
+        public MicrosoftAccountConfig? Microsoft { get; set; }
         public int RefreshMinutes { get; set; } = 5;
         public int AgendaDays { get; set; } = 7;
         /// <summary>Po starcie i potem raz na dobę pytaj GitHuba, czy jest nowsza wersja (tylko powiadomienie, bez pobierania).</summary>

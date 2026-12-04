@@ -40,6 +40,41 @@
                 </Grid>
             </TabItem>
 
+            <!-- Konto Microsoft (Outlook, Teams): tylko odczyt przez Microsoft Graph -->
+            <TabItem Header="Konto Microsoft">
+                <Grid Margin="0,16,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel>
+                        <TextBlock x:Name="MsStatus" FontSize="16" FontWeight="Medium" />
+                        <TextBlock x:Name="MsHint" Style="{StaticResource Hint}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="Identyfikator aplikacji (klienta) z Microsoft Entra" />
+                        <TextBox x:Name="MsClientIdBox" FontFamily="Cascadia Mono, Consolas" />
+                        <TextBlock x:Name="MsClientIdHint" Style="{StaticResource Hint}" />
+                    </StackPanel>
+
+                    <WrapPanel Grid.Row="2" Margin="0,12,0,0">
+                        <Button x:Name="MsConnectButton" Content="Połącz konto Microsoft" Click="MsConnect_Click" Margin="0,0,8,8"
+                                Style="{DynamicResource AccentButtonStyle}" />
+                        <Button x:Name="MsSyncButton" Content="Odśwież listę" Click="MsSync_Click" Margin="0,0,8,8" />
+                        <Button x:Name="MsDisconnectButton" Content="Rozłącz" Click="MsDisconnect_Click" Margin="0,0,8,8" />
+                    </WrapPanel>
+
+                    <ListBox x:Name="MsList" Grid.Row="3" Margin="0,4,0,0" />
+
+                    <TextBlock x:Name="MsMessage" Grid.Row="4" Margin="0,8,0,0" TextWrapping="Wrap" />
+                </Grid>
+            </TabItem>
+
             <!-- Adresy iCal -->
             <TabItem Header="Adresy iCal">
                 <Grid Margin="0,16,0,0">

@@ -49,6 +49,16 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Przycisk „+” dodaje wydarzenie do wybranego kalendarza; widać je w Kalendarzu Google.
 - [ ] „Rozłącz” unieważnia dostęp (znika z myaccount.google.com/connections).
 
+## Konto Microsoft
+
+- [ ] Konto prywatne (Outlook.com): „Połącz konto Microsoft”, logowanie w przeglądarce, zgoda na odczyt kalendarzy; w ustawieniach pojawia się nazwa konta i lista kalendarzy z kreskami kolorów, włączony jest kalendarz domyślny.
+- [ ] Konto służbowe lub szkolne (Microsoft 365): to samo albo, gdy organizacja blokuje zgodę, komunikat o zgodzie administratora (bez czekania 5 minut, jeśli błąd wrócił do programu).
+- [ ] Spotkanie z Teams z kalendarza Outlooka jest w panelu o dobrej godzinie i ma przycisk „Dołącz”, który otwiera spotkanie.
+- [ ] Wydarzenie cykliczne i całodniowe z Outlooka są w dobrych dniach.
+- [ ] Po ponownym uruchomieniu programu (następnego dnia) wydarzenia nadal się pobierają, bez ponownego logowania (nowy refresh token zapisany).
+- [ ] „Rozłącz” usuwa nazwę konta i listę; po odebraniu dostępu na stronie konta Microsoft panel pokazuje błąd i dane z pamięci podręcznej.
+- [ ] Przeglądarka Edge i Chrome: przekierowanie na http://localhost kończy się stroną „Połączono z kontem Microsoft”.
+
 ## Spotkania
 
 - [ ] „Dołącz” przy wydarzeniu z Teams, Meet, Zoom i ClickMeeting otwiera właściwy link; wydarzenie z innym linkiem nie ma przycisku.

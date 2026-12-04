@@ -121,15 +121,12 @@ namespace CalendarFlyout.Core
         /// </summary>
         public static async Task<string> AuthorizeInteractiveAsync(GoogleClientInfo client, HttpClient http, Action<string> openBrowser, CancellationToken ct)
         {
-            var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            try
+            using var loopback = OAuthLoopback.StartIpv4();
             {
-                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                var redirect = $"http://127.0.0.1:{port}";
-                var state = RandomToken(32);
-                var verifier = RandomToken(64);
-                var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+                var redirect = $"http://127.0.0.1:{loopback.Port}";
+                var state = OAuthLoopback.RandomToken(32);
+                var verifier = OAuthLoopback.RandomToken(64);
+                var challenge = OAuthLoopback.Challenge(verifier);
 
                 var url = AuthEndpoint +
                           "?client_id=" + Uri.EscapeDataString(client.ClientId) +
@@ -142,7 +139,10 @@ namespace CalendarFlyout.Core
                           "&access_type=offline&prompt=consent";
                 openBrowser(url);
 
-                string code = await WaitForCodeAsync(listener, state, ct).ConfigureAwait(false);
+                string code = await loopback.WaitForCodeAsync(state,
+                    "Połączono z Kalendarzem Google. Możesz zamknąć to okno i wrócić do programu.",
+                    (error, _) => new GoogleAuthException(error == "access_denied" ? "Odmówiono dostępu." : "Błąd logowania: " + error),
+                    ct).ConfigureAwait(false);
 
                 using var body = new FormUrlEncodedContent(new Dictionary<string, string>
                 {
@@ -170,87 +170,6 @@ namespace CalendarFlyout.Core
                     throw new GoogleAuthException("Google nie zwrócił tokenu odświeżania. Usuń dostęp aplikacji na myaccount.google.com/connections i połącz ponownie.");
                 return refresh;
             }
-            finally
-            {
-                listener.Stop();
-            }
-        }
-
-        private static async Task<string> WaitForCodeAsync(TcpListener listener, string expectedState, CancellationToken ct)
-        {
-            while (true)
-            {
-                using var tcp = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
-                using var stream = tcp.GetStream();
-                stream.ReadTimeout = 5000;
-                var requestLine = await ReadRequestLineAsync(stream, ct).ConfigureAwait(false);
-
-                // "GET /?code=...&state=... HTTP/1.1"
-                var parts = requestLine.Split(' ');
-                if (parts.Length < 2 || parts[0] != "GET")
-                {
-                    await RespondAsync(stream, 400, "Nieprawidłowe żądanie.", ct).ConfigureAwait(false);
-                    continue;
-                }
-                var target = parts[1];
-                var qIdx = target.IndexOf('?');
-                if (qIdx < 0)
-                {
-                    await RespondAsync(stream, 404, "", ct).ConfigureAwait(false); // np. /favicon.ico
-                    continue;
-                }
-                var q = HttpUtility.ParseQueryString(target[(qIdx + 1)..]);
-                if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(q["state"] ?? ""), Encoding.ASCII.GetBytes(expectedState)))
-                {
-                    await RespondAsync(stream, 400, "Niezgodny parametr state. Zamknij to okno i spróbuj ponownie.", ct).ConfigureAwait(false);
-                    continue;
-                }
-                if (q["error"] is { } error)
-                {
-                    await RespondAsync(stream, 200, "Logowanie anulowane. Możesz zamknąć to okno.", ct).ConfigureAwait(false);
-                    throw new GoogleAuthException(error == "access_denied" ? "Odmówiono dostępu." : "Błąd logowania: " + error);
-                }
-                var code = q["code"];
-                if (string.IsNullOrEmpty(code))
-                {
-                    await RespondAsync(stream, 400, "Brak kodu autoryzacji.", ct).ConfigureAwait(false);
-                    continue;
-                }
-                await RespondAsync(stream, 200, "Połączono z Kalendarzem Google. Możesz zamknąć to okno i wrócić do programu.", ct).ConfigureAwait(false);
-                return code;
-            }
-        }
-
-        private static async Task<string> ReadRequestLineAsync(NetworkStream stream, CancellationToken ct)
-        {
-            var buf = new byte[8192];
-            int total = 0;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            while (total < buf.Length)
-            {
-                int n = await stream.ReadAsync(buf.AsMemory(total, buf.Length - total), timeout.Token).ConfigureAwait(false);
-                if (n == 0) break;
-                total += n;
-                var text = Encoding.ASCII.GetString(buf, 0, total);
-                int eol = text.IndexOf("\r\n", StringComparison.Ordinal);
-                if (eol >= 0) return text[..eol];
-            }
-            return Encoding.ASCII.GetString(buf, 0, total);
-        }
-
-        private static async Task RespondAsync(NetworkStream stream, int status, string message, CancellationToken ct)
-        {
-            var html = "<!doctype html><html lang=\"pl\"><head><meta charset=\"utf-8\"><title>Kalendarz</title></head>" +
-                       "<body style=\"font-family:Segoe UI,sans-serif;background:#202020;color:#fff;padding:40px\">" +
-                       "<h2>" + WebUtility.HtmlEncode(message) + "</h2></body></html>";
-            var bytes = Encoding.UTF8.GetBytes(html);
-            var reason = status == 200 ? "OK" : status == 404 ? "Not Found" : "Bad Request";
-            var head = $"HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {bytes.Length}\r\n" +
-                       "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n";
-            await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct).ConfigureAwait(false);
-            await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
-            await stream.FlushAsync(ct).ConfigureAwait(false);
         }
 
         private static string? ReadError(string json)
@@ -263,8 +182,6 @@ namespace CalendarFlyout.Core
             catch (JsonException) { return null; }
         }
 
-        private static string RandomToken(int bytes) => Base64Url(RandomNumberGenerator.GetBytes(bytes));
 
-        private static string Base64Url(byte[] data) => Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 }

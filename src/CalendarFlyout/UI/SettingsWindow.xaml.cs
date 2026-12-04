@@ -29,13 +29,15 @@ namespace CalendarFlyout.UI
         private readonly HttpClient _http;
         private readonly Func<Task> _onChanged;
         private readonly GoogleHub _google;
+        private readonly MicrosoftHub _microsoft;
         private CalendarConfig? _editing;
         private bool _loading;
 
-        internal SettingsWindow(AppSettings settings, SettingsStore store, ITextCache cache, HttpClient http, GoogleHub google, Func<Task> onChanged)
+        internal SettingsWindow(AppSettings settings, SettingsStore store, ITextCache cache, HttpClient http, GoogleHub google, MicrosoftHub microsoft, Func<Task> onChanged)
         {
             InitializeComponent();
             _google = google;
+            _microsoft = microsoft;
             _settings = settings;
             _store = store;
             _cache = cache;
@@ -63,8 +65,9 @@ namespace CalendarFlyout.UI
             if (_settings.Calendars.Count > 0) CalList.SelectedIndex = 0;
             else StartNew();
 
-            Closed += (_, _) => _googleCts?.Cancel();
+            Closed += (_, _) => { _googleCts?.Cancel(); _msCts?.Cancel(); };
             RenderGoogle();
+            RenderMicrosoft();
         }
 
         private void RefreshList(string? selectId = null)

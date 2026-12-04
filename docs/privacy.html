@@ -12,13 +12,16 @@
 <p>TrayDay to darmowy program open source dla Windows. Autor programu nie otrzymuje, nie przechowuje ani nie przetwarza danych jego użytkowników.</p>
 <h2>Jakie dane są używane</h2>
 <p>Po zalogowaniu kontem Google program odczytuje listę kalendarzy użytkownika i wydarzenia w tych kalendarzach. Nowe wydarzenia tworzy tylko wtedy, gdy użytkownik je doda. Program używa zakresów <code>calendar.calendarlist.readonly</code> i <code>calendar.events</code>.</p>
+<p>Po zalogowaniu kontem Microsoft program odczytuje listę kalendarzy Outlooka i wydarzenia w nich, w tym spotkania z Teams. Niczego w nich nie zmienia. Używa uprawnienia <code>Calendars.Read</code> w Microsoft Graph oraz <code>openid</code>, <code>profile</code> i <code>offline_access</code>, żeby pokazać nazwę konta i nie wymagać logowania przy każdym uruchomieniu.</p>
 <h2>Gdzie dane są przechowywane</h2>
 <p>Dane zostają na komputerze użytkownika. Token dostępu i kopia pobranych wydarzeń leżą w profilu użytkownika Windows, zaszyfrowane mechanizmem Windows DPAPI. Program nie ma własnego serwera, nie przekazuje danych osobom trzecim i nie używa ich do reklam ani analityki.</p>
 <h2>Połączenia sieciowe</h2>
 <p>Program łączy się z adresami kalendarzy iCal dodanymi przez użytkownika, a jeśli użytkownik połączy konto Google, także z serwerami Google (logowanie i Google Calendar API). Do Google łączy się przez klienta OAuth z projektu Google Cloud, który użytkownik utworzył sam.</p>
+<p>Jeśli użytkownik połączy konto Microsoft, program łączy się z <code>login.microsoftonline.com</code> (logowanie) i <code>graph.microsoft.com</code> (kalendarze).</p>
 <p>Po starcie i raz na dobę program pobiera też z <code>api.github.com</code> publiczną listę wydań TrayDay, żeby powiadomić o nowej wersji. To zapytanie nie zawiera danych z programu, a użytkownik może je wyłączyć w Ustawieniach polem „Informuj o nowych wersjach”.</p>
 <h2>Usunięcie danych i cofnięcie dostępu</h2>
 <p>Przycisk „Rozłącz” w ustawieniach programu unieważnia token w Google i usuwa dane z komputera. Dostęp można też cofnąć na stronie <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
+<p>Dla konta Microsoft „Rozłącz” usuwa token i pobrane wydarzenia z komputera. Dostęp aplikacji odbiera się na stronie konta: <a href="https://account.microsoft.com/privacy">account.microsoft.com</a> dla kont prywatnych albo <a href="https://myapps.microsoft.com">myapps.microsoft.com</a> dla kont służbowych i szkolnych.</p>
 <p>Program korzysta z informacji z interfejsów API Google zgodnie z <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, w tym z wymaganiami Limited Use.</p>
 </body>
 </html>

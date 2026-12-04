@@ -27,3 +27,5 @@ jobs:
         run: dotnet run --project tests/CoreTests -c Release
       - name: Testy OAuth i Google API (atrapa serwera)
         run: dotnet run --project tests/GoogleTests -c Release
+      - name: Testy OAuth Microsoft i Microsoft Graph (atrapa serwera)
+        run: dotnet run --project tests/MicrosoftTests -c Release

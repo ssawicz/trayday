@@ -36,6 +36,7 @@ namespace CalendarFlyout
         private SettingsWindow? _settingsWindow;
         private AddEventWindow? _addWindow;
         private GoogleHub _google = null!;
+        private MicrosoftHub _microsoft = null!;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -71,6 +72,7 @@ namespace CalendarFlyout
             _cache = new DpapiFileCache();
             _svc = new CalendarService();
             _google = new GoogleHub(_settings, _store, _http, _cache);
+            _microsoft = new MicrosoftHub(_settings, _store, _http, _cache);
             ApplySources();
 
             _flyout = new FlyoutWindow(_svc, _settings.AgendaDays);
@@ -105,7 +107,7 @@ namespace CalendarFlyout
             _timer.Start();
 
             _ = RefreshAsync();
-            if (_settings.Calendars.Count == 0 && !_google.IsConnected) OpenSettings();
+            if (_settings.Calendars.Count == 0 && !_google.IsConnected && !_microsoft.IsConnected) OpenSettings();
         }
 
         private void ApplySources()
@@ -118,7 +120,7 @@ namespace CalendarFlyout
                     return (ICalendarSource)new IcsCalendarSource(c.Id, c.Name, c.Color,
                         () => Dpapi.TryUnprotectString(protectedUrl), _cache, _http);
                 });
-            _svc.SetSources(ics.Concat(_google.CreateSources()).ToList());
+            _svc.SetSources(ics.Concat(_google.CreateSources()).Concat(_microsoft.CreateSources()).ToList());
             _flyout?.SetCanAdd(_google.IsConnected && _google.WritableCalendars.Count > 0);
         }
 
@@ -174,7 +176,7 @@ namespace CalendarFlyout
         private void ShowAbout()
         {
             var update = _newerVersion != null ? $"\n\nDostępna jest nowsza wersja: {_newerVersion}." : "";
-            var text = $"TrayDay {AppVersion}\n\nKalendarz w zasobniku Windows: iCal i Google Calendar.\nLicencja MIT, kod źródłowy: {UpdateCheck.ProjectUrl}{update}\n\nOtworzyć stronę projektu?";
+            var text = $"TrayDay {AppVersion}\n\nKalendarz w zasobniku Windows: iCal, Google Calendar i Outlook.\nLicencja MIT, kod źródłowy: {UpdateCheck.ProjectUrl}{update}\n\nOtworzyć stronę projektu?";
             if (MessageBox.Show(text, "O programie", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
                 OpenUrl(_newerVersion != null ? UpdateCheck.ReleasesUrl : UpdateCheck.ProjectUrl);
         }
@@ -190,7 +192,7 @@ namespace CalendarFlyout
         {
             if (_settingsWindow != null) { _settingsWindow.Activate(); return; }
             _flyout.HideFlyout();
-            _settingsWindow = new SettingsWindow(_settings, _store, _cache, _http, _google, async () =>
+            _settingsWindow = new SettingsWindow(_settings, _store, _cache, _http, _google, _microsoft, async () =>
             {
                 ApplySources();
                 await RefreshAsync();
