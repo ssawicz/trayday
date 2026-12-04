@@ -29,20 +29,16 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
-      # Obraz windows-latest nie musi mieć Inno Setup, a jeśli ma, może to być starsza wersja.
-      # Skrypt instalatora używa stylu "modern dynamic windows11" i obrazków DynamicDark, czyli wymaga Inno Setup 6.7+.
-      - name: Inno Setup 6.7+
+      # Skrypt instalatora używa stylu "modern dynamic windows11" i obrazków DynamicDark (Inno Setup 6.7+),
+      # a obraz windows-latest może mieć starszą wersję albo żadnej. Pliki Inno Setup nie mają numeru wersji
+      # do sprawdzenia, więc zawsze aktualizujemy do najnowszej; starszy kompilator i tak przerwie budowę
+      # na nieznanym ustawieniu, zanim cokolwiek zostanie opublikowane.
+      - name: Inno Setup (najnowszy)
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          $ok = (Test-Path $iscc) -and ([version](Get-Item $iscc).VersionInfo.FileVersion -ge [version]'6.7')
-          if (-not $ok) {
-            choco upgrade innosetup --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw "Instalacja Inno Setup nie powiodła się" }
-          }
-          $v = (Get-Item $iscc).VersionInfo.FileVersion
-          "Inno Setup $v"
-          if ([version]$v -lt [version]'6.7') { throw "Potrzebny Inno Setup 6.7 lub nowszy, jest $v" }
+          choco upgrade innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Instalacja Inno Setup nie powiodła się" }
+          choco list innosetup
       - name: Budowa instalatora
         shell: cmd
         run: installer.cmd
