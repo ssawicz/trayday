@@ -19,7 +19,16 @@ if not defined ISCC (
     exit /b 1
 )
 
-echo Buduje program z wbudowanym .NET...
+rem Wersja tylko z pola Version w CalendarFlyout.csproj: program, instalator i wydanie maja ten sam numer.
+rem (Bez polskich znakow w tym pliku: cmd czyta go w kodowaniu konsoli.)
+set "VERSION="
+for /f "delims=" %%V in ('dotnet msbuild src\CalendarFlyout\CalendarFlyout.csproj -nologo -getProperty:Version') do set "VERSION=%%V"
+if not defined VERSION (
+    echo Nie udalo sie odczytac wersji z CalendarFlyout.csproj.
+    goto :fail
+)
+
+echo Buduje TrayDay %VERSION% z wbudowanym .NET...
 if exist dist-installer rmdir /s /q dist-installer
 dotnet publish src\CalendarFlyout\CalendarFlyout.csproj -c Release -r win-x64 --self-contained true ^
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true ^
@@ -28,11 +37,11 @@ if errorlevel 1 goto :fail
 
 echo.
 echo Buduje instalator...
-"%ISCC%" /Qp installer\CalendarFlyout.iss
+"%ISCC%" /Qp /DAppVersion=%VERSION% installer\CalendarFlyout.iss
 if errorlevel 1 goto :fail
 
 echo.
-echo Gotowe: %~dp0dist\TrayDay-Setup-1.0.0.exe
+echo Gotowe: %~dp0dist\TrayDay-Setup-%VERSION%.exe
 endlocal
 exit /b 0
 

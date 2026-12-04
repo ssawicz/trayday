@@ -143,6 +143,27 @@ Check("złośliwe .ics: dobre wydarzenie nadal widać", hostileEvents?.Any(e => 
 Check("złośliwe .ics: zły INTERVAL = 1", hostileEvents?.Count(e => e.Title == "Zly interval") == 30, hostileEvents?.Count(e => e.Title == "Zly interval").ToString());
 Check("złośliwe .ics: szybko (< 3 s)", hostileSw.ElapsedMilliseconds < 3000, hostileSw.ElapsedMilliseconds + " ms");
 
+// sprawdzanie aktualizacji: porządek wersji i wybór wydania z odpowiedzi API GitHuba
+int Cmp(string a, string b) => Math.Sign(UpdateCheck.Compare(UpdateCheck.Parse(a)!.Value, UpdateCheck.Parse(b)!.Value));
+Check("wersje: 1.0.1 > 1.0.0", Cmp("1.0.1", "1.0.0") == 1);
+Check("wersje: 1.10.0 > 1.9.9", Cmp("1.10.0", "1.9.9") == 1);
+Check("wersje: 1.0.0 > 1.0.0-rc1", Cmp("1.0.0", "1.0.0-rc1") == 1);
+Check("wersje: rc10 > rc9", Cmp("1.0.0-rc10", "1.0.0-rc9") == 1);
+Check("wersje: v1.2.3 == 1.2.3+abc", Cmp("v1.2.3", "1.2.3+abc") == 0);
+Check("wersje: zły napis -> null", UpdateCheck.Parse("1.2") == null && UpdateCheck.Parse("latest") == null && UpdateCheck.Parse("99999999.0.0") == null);
+const string releasesJson = "[" +
+    "{\"tag_name\":\"v1.2.0-rc1\",\"prerelease\":true,\"draft\":false}," +
+    "{\"tag_name\":\"v1.1.0\",\"prerelease\":false,\"draft\":false}," +
+    "{\"tag_name\":\"v9.0.0\",\"prerelease\":false,\"draft\":true}," +
+    "{\"tag_name\":\"nightly\",\"prerelease\":false,\"draft\":false}," +
+    "{\"tag_name\":\"v1.0.0\",\"prerelease\":false,\"draft\":false}, 42, null]";
+Check("aktualizacja: najnowsze stabilne, bez szkicu i wstępnych", UpdateCheck.NewerVersion("1.0.0", releasesJson) == "1.1.0", UpdateCheck.NewerVersion("1.0.0", releasesJson));
+Check("aktualizacja: brak nowszej", UpdateCheck.NewerVersion("1.1.0", releasesJson) == null);
+Check("aktualizacja: użytkownik wersji wstępnej widzi wstępne", UpdateCheck.NewerVersion("1.1.0-rc1", releasesJson) == "1.2.0-rc1");
+bool badJson = false;
+try { UpdateCheck.NewerVersion("1.0.0", "{\"message\":\"API rate limit exceeded\"}"); } catch (FormatException) { badJson = true; }
+Check("aktualizacja: odpowiedź-błąd API -> FormatException", badJson);
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 

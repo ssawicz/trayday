@@ -103,5 +103,7 @@ namespace CalendarFlyout.Core
         public GoogleAccountConfig? Google { get; set; }
         public int RefreshMinutes { get; set; } = 5;
         public int AgendaDays { get; set; } = 7;
+        /// <summary>Po starcie i potem raz na dobę pytaj GitHuba, czy jest nowsza wersja (tylko powiadomienie, bez pobierania).</summary>
+        public bool CheckUpdates { get; set; } = true;
     }
 }

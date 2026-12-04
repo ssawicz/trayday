@@ -56,6 +56,7 @@ namespace CalendarFlyout.UI
 
             _loading = true;
             try { AutoStartBox.IsChecked = AutoStart.IsEnabled(); } catch { AutoStartBox.IsChecked = false; }
+            UpdatesBox.IsChecked = _settings.CheckUpdates;
             _loading = false;
 
             RefreshList();
@@ -198,6 +199,14 @@ namespace CalendarFlyout.UI
             if (_loading) return;
             try { AutoStart.Set(AutoStartBox.IsChecked == true); }
             catch (Exception ex) { ErrorLog.Write(ex); Fail("Nie udało się zmienić autostartu."); }
+        }
+
+        private void Updates_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            _settings.CheckUpdates = UpdatesBox.IsChecked == true;
+            try { _store.Save(_settings); }
+            catch (Exception ex) { ErrorLog.Write(ex); Fail("Nie udało się zapisać ustawienia."); }
         }
 
         private void ColorBox_TextChanged(object sender, TextChangedEventArgs e) =>

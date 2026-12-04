@@ -1,0 +1,133 @@
+name: wydanie
+# Buduje instalator (installer.cmd: dotnet publish + Inno Setup). Uruchomiony ręcznie z gałęzi main tworzy
+# tag v<wersja> i wydanie na GitHubie z instalatorem, sumami SHA256SUMS, atestacją pochodzenia oraz
+# opisem z CHANGELOG.md; wersja pochodzi z <Version> w src/CalendarFlyout/CalendarFlyout.csproj.
+# W pull requeście, który zmienia pakowanie, robi tylko próbną budowę, bez tagu i wydania.
+# Akcje są przypięte do pełnych SHA (komentarz podaje wersję), tak samo jak w ci.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Oznacz jako wydanie wstępne
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - installer.cmd
+      - installer/**
+      - src/CalendarFlyout/CalendarFlyout.csproj
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      # Obraz windows-latest nie musi mieć Inno Setup; installer.cmd szuka go w Program Files.
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Instalacja Inno Setup nie powiodła się" }
+          }
+      - name: Budowa instalatora
+        shell: cmd
+        run: installer.cmd
+      - name: Plik wydania
+        shell: pwsh
+        run: |
+          $version = dotnet msbuild src/CalendarFlyout/CalendarFlyout.csproj -nologo -getProperty:Version
+          if (-not $version) { throw "Brak wersji w CalendarFlyout.csproj" }
+          $file = "dist/TrayDay-Setup-$version.exe"
+          if (-not (Test-Path $file)) { throw "Brak $file" }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $file out/
+          Get-ChildItem out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalator
+          path: out/*
+          if-no-files-found: error
+  release:
+    # Tag i wydanie powstają tylko przy ręcznym uruchomieniu z gałęzi main.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # Odczyt wyników workflow ci dla tego commitu.
+      actions: read
+      # Atestacja pochodzenia (Sigstore i API atestacji GitHuba); bez sekretów.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Wydanie tylko z commitu, dla którego workflow ci zakończył się sukcesem.
+      - name: Wynik CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)"
+          if [ "$ok" = "0" ]; then
+            echo "Workflow ci nie zakończył się sukcesem dla $GITHUB_SHA (albo jeszcze trwa); wydanie przerwane" >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: instalator
+          path: dist
+      - name: Opis i sumy kontrolne
+        run: |
+          version="$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/CalendarFlyout/CalendarFlyout.csproj | head -n 1)"
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # Opis wydania to sekcja tej wersji z CHANGELOG.md (od "## <wersja> - <data>" do następnego "## ").
+          # Spacja po numerze jest częścią wzorca, żeby wersja 1.1.0 nie zabrała sekcji 1.1.0-rc1.
+          awk -v v="$version" 'index($0, "## " v " ") == 1 { p = 1; next } /^## / { p = 0 } p' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "Brak sekcji $version w CHANGELOG.md" >&2
+            exit 1
+          fi
+          # Sumy SHA256; sprawdzenie: `sha256sum -c --ignore-missing SHA256SUMS`.
+          (cd dist && sha256sum TrayDay-Setup-* > SHA256SUMS)
+          cat dist/SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/TrayDay-Setup-*
+      - name: Tag i wydanie
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          tag="v$VERSION"
+          # Istniejący tag na innym commicie dałby wydanie, którego źródła nie odpowiadają instalatorowi.
+          if existing="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2> /dev/null)"; then
+            if [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "Tag $tag już istnieje i wskazuje na $existing, a nie na $GITHUB_SHA" >&2
+              exit 1
+            fi
+          fi
+          # Wydanie powstaje jako szkic i jest publikowane dopiero po wgraniu wszystkich plików, więc
+          # przerwane wgrywanie nie zostawia niepełnego wydania, a ponowne uruchomienie dokańcza szkic.
+          if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)"; then
+            if [ "$draft" != "true" ]; then
+              echo "Wydanie $tag jest już opublikowane" >&2
+              exit 1
+            fi
+            gh release edit "$tag" --target "$GITHUB_SHA" --title "TrayDay $VERSION" \
+              --notes-file notes.md --prerelease="$PRERELEASE"
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "TrayDay $VERSION" \
+              --notes-file notes.md --prerelease="$PRERELEASE"
+          fi
+          gh release upload "$tag" dist/* --clobber
+          gh release edit "$tag" --draft=false

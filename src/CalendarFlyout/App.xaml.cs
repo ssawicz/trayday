@@ -64,7 +64,7 @@ namespace CalendarFlyout
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
             })
             { Timeout = TimeSpan.FromSeconds(30) };
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("CalendarFlyout/1.0");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd($"TrayDay/{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Patch}");
 
             _store = new SettingsStore();
             _settings = _store.Load();
@@ -85,6 +85,8 @@ namespace CalendarFlyout
             _tray.RefreshRequested += () => _ = RefreshAsync();
             _tray.SettingsRequested += OpenSettings;
             _tray.ExitRequested += ExitApp;
+            _tray.AboutRequested += ShowAbout;
+            _tray.UpdateRequested += () => OpenUrl(UpdateCheck.ReleasesUrl);
             _iconDay = DateTime.Today;
 
             _hotkey = new HotkeyManager(_flyout);
@@ -98,6 +100,7 @@ namespace CalendarFlyout
             {
                 if (DateTime.Today != _iconDay) { _iconDay = DateTime.Today; _tray.SetDay(_iconDay); }
                 if (++minutes >= Math.Max(1, _settings.RefreshMinutes)) { minutes = 0; _ = RefreshAsync(); }
+                _ = CheckForUpdateAsync(); // pierwszy raz minutę po starcie, potem najwyżej raz na dobę
             };
             _timer.Start();
 
@@ -131,6 +134,55 @@ namespace CalendarFlyout
         private async Task RefreshAsync()
         {
             try { await _svc.RefreshAsync(CancellationToken.None); }
+            catch (Exception ex) { ErrorLog.Write(ex); }
+        }
+
+        /// <summary>Wersja programu z atrybutu InformationalVersion (bez części „+commit”).</summary>
+        internal static UpdateCheck.SemVer AppVersion { get; } =
+            UpdateCheck.Parse(typeof(App).Assembly
+                .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion)
+            ?? new UpdateCheck.SemVer(0, 0, 0, Array.Empty<string>());
+
+        private string? _newerVersion;
+        private bool _checking;
+        private DateTime _retryAfterUtc; // po udanym sprawdzeniu +24 h, po błędzie +1 h
+
+        private async Task CheckForUpdateAsync()
+        {
+            if (!_settings.CheckUpdates || _checking || DateTime.UtcNow < _retryAfterUtc) return;
+            _checking = true;
+            try
+            {
+                var newer = await UpdateCheck.FetchNewerAsync(_http, AppVersion.ToString(), CancellationToken.None);
+                _retryAfterUtc = DateTime.UtcNow.AddHours(24);
+                // to samo wydanie ogłaszamy raz na uruchomienie programu
+                if (newer != null && newer != _newerVersion)
+                {
+                    _newerVersion = newer;
+                    _tray.ShowUpdate(newer);
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or FormatException or System.Text.Json.JsonException)
+            {
+                // brak sieci albo limit zapytań GitHuba: kolejna próba za godzinę, bez komunikatu
+                _retryAfterUtc = DateTime.UtcNow.AddHours(1);
+            }
+            finally { _checking = false; }
+        }
+
+        private void ShowAbout()
+        {
+            var update = _newerVersion != null ? $"\n\nDostępna jest nowsza wersja: {_newerVersion}." : "";
+            var text = $"TrayDay {AppVersion}\n\nKalendarz w zasobniku Windows: iCal i Google Calendar.\nLicencja MIT, kod źródłowy: {UpdateCheck.ProjectUrl}{update}\n\nOtworzyć stronę projektu?";
+            if (MessageBox.Show(text, "O programie", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                OpenUrl(_newerVersion != null ? UpdateCheck.ReleasesUrl : UpdateCheck.ProjectUrl);
+        }
+
+        /// <summary>Otwiera wyłącznie stałe adresy projektu (nie treść z sieci) w domyślnej przeglądarce.</summary>
+        private static void OpenUrl(string url)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
             catch (Exception ex) { ErrorLog.Write(ex); }
         }
 

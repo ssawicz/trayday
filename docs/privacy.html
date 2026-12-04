@@ -15,6 +15,7 @@
 <p>Dane są przetwarzane wyłącznie lokalnie na komputerze użytkownika. Token dostępu i kopia pobranych wydarzeń są zapisane w profilu użytkownika Windows i zaszyfrowane mechanizmem Windows DPAPI. Aplikacja nie ma własnego serwera, nie wysyła danych do osób trzecich, nie używa ich do reklam ani analityki.</p>
 <h2>Połączenia sieciowe</h2>
 <p>Aplikacja łączy się tylko z adresami kalendarzy iCal dodanymi przez użytkownika oraz, jeśli użytkownik połączy konto Google, z serwerami Google (logowanie i Google Calendar API) przez klienta OAuth z własnego projektu Google Cloud użytkownika.</p>
+<p>Poza tym, jeśli użytkownik tego nie wyłączy (Ustawienia, „Informuj o nowych wersjach”), aplikacja po starcie i raz na dobę pobiera z <code>api.github.com</code> publiczną listę wydań TrayDay, żeby powiadomić o nowej wersji. To zapytanie nie zawiera żadnych danych z aplikacji.</p>
 <h2>Usunięcie danych i cofnięcie dostępu</h2>
 <p>Przycisk „Rozłącz” w ustawieniach aplikacji unieważnia token w Google i usuwa dane z komputera. Dostęp można też cofnąć na stronie <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
 <p>Wykorzystanie informacji otrzymanych z interfejsów API Google jest zgodne z <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, w tym z wymaganiami Limited Use.</p>

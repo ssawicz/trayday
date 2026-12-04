@@ -12,7 +12,8 @@
     <RootNamespace>CalendarFlyout</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <!-- jedyne miejsce z numerem wersji: czytają go installer.cmd, workflow wydania i program (sprawdzanie aktualizacji) -->
+    <Version>1.1.0</Version>
     <Product>TrayDay</Product>
     <AssemblyTitle>TrayDay</AssemblyTitle>
     <SatelliteResourceLanguages>pl;en</SatelliteResourceLanguages>

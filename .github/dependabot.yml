@@ -1,0 +1,8 @@
+# Akcje w workflow są przypięte do pełnych SHA; Dependabot proponuje ich aktualizacje jako pull requesty
+# do przejrzenia (nowe SHA z komentarzem wersji). Program nie ma zależności NuGet.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

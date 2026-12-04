@@ -59,13 +59,25 @@ namespace CalendarFlyout.Win
         public event Action? RefreshRequested;
         public event Action? SettingsRequested;
         public event Action? ExitRequested;
+        public event Action? AboutRequested;
+        public event Action? UpdateRequested;
+
+        private readonly ToolStripMenuItem _updateItem;
+        private readonly ToolStripSeparator _updateSeparator;
+        private bool _balloonIsUpdate;
 
         public TrayIcon()
         {
             var menu = new ContextMenuStrip();
+            _updateItem = new ToolStripMenuItem("", null, (_, _) => UpdateRequested?.Invoke()) { Visible = false };
+            _updateItem.Font = new Font(_updateItem.Font, FontStyle.Bold);
+            _updateSeparator = new ToolStripSeparator { Visible = false };
+            menu.Items.Add(_updateItem);
+            menu.Items.Add(_updateSeparator);
             menu.Items.Add("Pokaż kalendarz", null, (_, _) => ToggleRequested?.Invoke());
             menu.Items.Add("Odśwież", null, (_, _) => RefreshRequested?.Invoke());
             menu.Items.Add("Ustawienia…", null, (_, _) => SettingsRequested?.Invoke());
+            menu.Items.Add("O programie…", null, (_, _) => AboutRequested?.Invoke());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Zakończ", null, (_, _) => ExitRequested?.Invoke());
 
@@ -79,6 +91,8 @@ namespace CalendarFlyout.Win
             {
                 if (e.Button == MouseButtons.Left) ToggleRequested?.Invoke();
             };
+            _icon.BalloonTipClicked += (_, _) => { if (_balloonIsUpdate) UpdateRequested?.Invoke(); };
+            _icon.BalloonTipClosed += (_, _) => _balloonIsUpdate = false;
             SetDay(DateTime.Today);
         }
 
@@ -116,8 +130,21 @@ namespace CalendarFlyout.Win
             _hIcon = newHandle;
         }
 
-        public void ShowBalloon(string title, string text) =>
+        public void ShowBalloon(string title, string text)
+        {
+            _balloonIsUpdate = false;
             _icon.ShowBalloonTip(5000, title, text, ToolTipIcon.Info);
+        }
+
+        /// <summary>Pozycja „Pobierz wersję X…” na górze menu i dymek, którego kliknięcie otwiera stronę wydań.</summary>
+        public void ShowUpdate(string version)
+        {
+            _updateItem.Text = $"Pobierz wersję {version}…";
+            _updateItem.Visible = _updateSeparator.Visible = true;
+            _balloonIsUpdate = true;
+            _icon.ShowBalloonTip(10000, $"TrayDay {version} jest dostępny",
+                "Kliknij, żeby otworzyć stronę wydania. Program niczego nie pobiera sam.", ToolTipIcon.Info);
+        }
 
         private static GraphicsPath RoundedRect(Rectangle r, int radius)
         {

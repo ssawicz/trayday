@@ -103,6 +103,10 @@
         <DockPanel Grid.Row="2" LastChildFill="False">
             <CheckBox x:Name="AutoStartBox" DockPanel.Dock="Left" Foreground="White" VerticalAlignment="Center"
                       Content="Uruchamiaj razem z Windows" Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
+            <CheckBox x:Name="UpdatesBox" DockPanel.Dock="Left" Foreground="White" VerticalAlignment="Center" Margin="16,0,0,0"
+                      Content="Informuj o nowych wersjach"
+                      ToolTip="Po starcie i raz na dobę program pyta GitHuba o listę wydań. Nic nie wysyła i niczego nie pobiera."
+                      Checked="Updates_Changed" Unchecked="Updates_Changed" />
             <Button DockPanel.Dock="Right" Content="Zamknij" Margin="0" Click="Close_Click" IsCancel="True" />
         </DockPanel>
     </Grid>

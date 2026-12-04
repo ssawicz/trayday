@@ -1,0 +1,29 @@
+name: ci
+on: [push, pull_request]
+# Token zadania tylko do odczytu: CI nie potrzebuje niczego zapisywać w repozytorium.
+permissions:
+  contents: read
+# Akcje są przypięte do pełnych SHA (komentarz podaje wersję), żeby przesunięty tag akcji nie podmienił
+# tego, co CI uruchamia. Aktualizacje SHA proponuje Dependabot (.github/dependabot.yml).
+# Te same SHA są w release.yml.
+jobs:
+  build-test:
+    # Program jest w WPF, więc budowa i testy tylko na Windows.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      # Testy parsera liczą czas lokalny jak na komputerze docelowym (Europe/Warsaw),
+      # a maszyny GitHuba działają w UTC.
+      - name: Strefa czasowa Europe/Warsaw
+        run: tzutil /s "Central European Standard Time"
+      - name: Budowa programu
+        run: dotnet build src/CalendarFlyout/CalendarFlyout.csproj -c Release
+      - name: Testy parsera iCal, wersji i źródeł
+        run: dotnet run --project tests/CoreTests -c Release
+      - name: Testy OAuth i Google API (atrapa serwera)
+        run: dotnet run --project tests/GoogleTests -c Release

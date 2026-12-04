@@ -1,5 +1,9 @@
 # TrayDay
 
+[![ci](https://github.com/ssawicz/trayday/actions/workflows/ci.yml/badge.svg)](https://github.com/ssawicz/trayday/actions/workflows/ci.yml)
+[![wydanie](https://img.shields.io/github/v/release/ssawicz/trayday?label=wydanie)](https://github.com/ssawicz/trayday/releases/latest)
+[![licencja](https://img.shields.io/github/license/ssawicz/trayday?label=licencja)](LICENSE)
+
 *Kalendarz w zasobniku Windows: zerknij na plan dnia jednym kliknięciem w zegar.*
 
 Panel kalendarza nad zegarem w Windows 11: siatka miesiąca, agenda na 7 dni, kolory kalendarzy, przycisk „Dołącz” dla Teams/Meet/ClickMeeting/Zoom.
@@ -13,6 +17,15 @@ Otwiera się z ikony w zasobniku (pokazuje dzisiejszy dzień) albo skrótem **Wi
 > Reads iCal (.ics) feeds and, optionally, Google Calendar via your own OAuth client. The interface is in Polish only.
 > Download the installer from [Releases](../../releases). Requires Windows 10 1809+ / Windows 11, x64; no administrator rights needed.
 
+## Stan projektu
+
+Bieżące wydanie to 1.1.0; opis zmian jest w [CHANGELOG.md](CHANGELOG.md). Program powstał na własny użytek i jest rozwijany na Windows 11 z kalendarzami Google.
+
+Parser iCal, OAuth i klient Google API, sprawdzanie wersji oraz cicha instalacja i odinstalowanie mają testy automatyczne (uruchamiane w CI).
+Bez potwierdzenia na innych komputerach: kalendarze z Outlooka i innych źródeł niż Google, pasek zadań w innym miejscu niż na dole,
+monitory z różną skalą, Windows 10 oraz powiadomienie o nowej wersji (dodane w 1.1.0).
+Lista kontrolna do przejścia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TESTY-RECZNE.md). Błędy i pomysły: [Issues](../../issues).
+
 ## 1. Instalacja
 
 Pobierz `TrayDay-Setup-….exe` z zakładki [Releases](../../releases) i uruchom.
@@ -23,6 +36,17 @@ Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może poka
 Kliknij **Więcej informacji → Uruchom mimo to**. Jeśli wolisz, zbuduj program sam ze źródeł (punkt 6).
 
 Odinstalowanie: **Ustawienia → Aplikacje → TrayDay**. Deinstalator pyta, czy usunąć też ustawienia (domyślnie zostają).
+
+**Sprawdzenie pobranego pliku.** Każde wydanie od 1.1.0 ma plik `SHA256SUMS` i atestację pochodzenia z GitHub Actions,
+czyli dowód, że instalator zbudował workflow z tego repozytorium, a nie ktoś na swoim komputerze:
+
+```powershell
+Get-FileHash .\TrayDay-Setup-1.1.0.exe   # porównaj z SHA256SUMS
+gh attestation verify .\TrayDay-Setup-1.1.0.exe --repo ssawicz/trayday
+```
+
+**Aktualizacje.** Program po starcie i raz na dobę sprawdza, czy jest nowsza wersja, i pokazuje dymek z linkiem do strony wydania.
+Nową wersję instalujesz, uruchamiając jej instalator; ustawienia zostają. Powiadomienia wyłączysz w Ustawieniach.
 
 ## 2. Adresy iCal z Google
 
@@ -83,6 +107,8 @@ Google Calendar API nie ma opłat, obowiązują tylko limity zapytań (program z
 ## 4. Bezpieczeństwo i prywatność
 
 - Program nie ma własnego serwera i nie zbiera żadnych danych. Łączy się tylko z adresami kalendarzy, które sam dodasz, i z Google API.
+- Jedyne połączenie, którego nie zlecasz sam: po starcie i raz na dobę zapytanie `api.github.com` o listę wydań TrayDay.
+  Nie wysyła żadnych danych z programu, niczego nie pobiera i da się je wyłączyć (Ustawienia, „Informuj o nowych wersjach”).
 - Tajny adres iCal daje każdemu, kto go zna, odczyt kalendarza. Traktuj go jak hasło.
 - Adresy są zapisane wyłącznie zaszyfrowane DPAPI (klucz konta Windows) w `%APPDATA%\CalendarFlyout\settings.json`. Nie są pokazywane w oknie ani zapisywane w logach.
 - Pobrane pliki .ics są w pamięci podręcznej, również zaszyfrowanej: `%LOCALAPPDATA%\CalendarFlyout\cache`. Dzięki temu program działa bez sieci.
@@ -95,13 +121,15 @@ Google Calendar API nie ma opłat, obowiązują tylko limity zapytań (program z
 
 | Ścieżka | Zawartość |
 |---|---|
-| `src/CalendarFlyout/Core` | parser iCal (RRULE, EXDATE, strefy czasowe), źródła, OAuth i klient Google – bez zależności od Windows |
+| `src/CalendarFlyout/Core` | parser iCal (RRULE, EXDATE, strefy czasowe), źródła, OAuth i klient Google, sprawdzanie wersji – bez zależności od Windows |
 | `src/CalendarFlyout/Win` | DPAPI, ustawienia, autostart, ikona w zasobniku, skrót klawiszowy |
 | `src/CalendarFlyout/UI` | okno kalendarza, ustawień i dodawania wydarzenia (WPF) |
 | `installer/CalendarFlyout.iss` | skrypt instalatora (Inno Setup 6) |
 | `tests/CoreTests` | testy parsera: `dotnet run --project tests\CoreTests` |
 | `tests/GoogleTests` | testy OAuth i Google API na atrapie serwera: `dotnet run --project tests\GoogleTests` |
 | `docs` | strona programu i polityka prywatności (np. dla GitHub Pages) |
+| `.github/workflows` | `ci` (budowa i testy przy każdym pushu) i `wydanie` (instalator, tag, wydanie) |
+| `CHANGELOG.md`, `TESTY-RECZNE.md` | opis wydań i lista kontrolna przed wydaniem |
 | `%LOCALAPPDATA%\CalendarFlyout\error.log` | log błędów |
 
 ## 6. Budowa ze źródeł
@@ -116,7 +144,27 @@ Projekt nie ma żadnych zależności NuGet.
 ### Instalator
 
 1. Jednorazowo: `winget install JRSoftware.InnoSetup --scope user`.
-2. Uruchom `installer.cmd` → `dist\TrayDay-Setup-1.0.0.exe` (ok. 47 MB, .NET jest w środku).
+2. Uruchom `installer.cmd` → `dist\TrayDay-Setup-<wersja>.exe` (ok. 47 MB, .NET jest w środku).
+
+Numer wersji jest tylko w jednym miejscu: `<Version>` w `src/CalendarFlyout/CalendarFlyout.csproj`. Czytają go instalator, workflow wydania i sam program.
+
+### Wydanie
+
+1. Podnieś `<Version>` w `.csproj` i dopisz sekcję `## <wersja> - <data>` na górze [CHANGELOG.md](CHANGELOG.md); wypchnij na `main`.
+2. Poczekaj, aż przejdzie workflow **ci**.
+3. GitHub → **Actions → wydanie → Run workflow** (z gałęzi `main`). Workflow buduje instalator na czystej maszynie,
+   tworzy tag `v<wersja>`, wydanie z opisem z CHANGELOG, plik `SHA256SUMS` i atestację pochodzenia.
+4. Przed wydaniem przejdź [TESTY-RECZNE.md](TESTY-RECZNE.md) na zbudowanym instalatorze (jest też w artefaktach przebiegu workflow).
+
+### Praca nad kodem
+
+```powershell
+dotnet build src\CalendarFlyout\CalendarFlyout.csproj
+dotnet run --project tests\CoreTests     # parser iCal, RRULE, złośliwe .ics, wersje
+dotnet run --project tests\GoogleTests   # OAuth i Google API na atrapie serwera
+```
+
+Testy liczą czas lokalny w strefie Europe/Warsaw (CI przestawia na nią maszynę).
 
 ## Licencja
 

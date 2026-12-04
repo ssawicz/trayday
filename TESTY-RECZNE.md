@@ -1,0 +1,53 @@
+# Lista kontrolna przed wydaniem
+
+Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym oknie programu, z prawdziwym kontem Google i prawdziwymi kalendarzami. Testy w repozytorium używają atrapy serwera Google i spreparowanych plików .ics, więc każdy punkt tej listy ktoś musi przejść ręcznie.
+
+## Jak korzystać
+
+- Przejdź listę na zainstalowanym instalatorze z wydania, nie na budowie ze źródeł: sprawdzasz też instalator.
+- Najlepiej na osobnym koncie Windows albo maszynie wirtualnej. Ustawienia są w `%APPDATA%\CalendarFlyout`, pamięć podręczna w `%LOCALAPPDATA%\CalendarFlyout`: przed testem zrób ich kopię.
+- Przy każdym punkcie zapisz wynik: działa, nie działa (z opisem) albo pominięte (z powodem). Punkt, który nie działa, to zgłoszenie.
+- Dopisek „Potwierdzone” mówi, kiedy punkt ostatnio przeszedł w prawdziwym programie. Punkt bez dopisku nie był jeszcze potwierdzony nigdy.
+- Nowa funkcja dopisuje tu swoje punkty w tym samym commicie, w którym powstaje.
+
+## Instalacja
+
+- [ ] Instalator uruchamia się bez uprawnień administratora; SmartScreen ostrzega (instalator niepodpisany), „Uruchom mimo to” działa.
+- [ ] Kreator jest po polsku; opcje „Uruchamiaj razem z Windows” (zaznaczona) i „Ikona na pulpicie” (odznaczona) działają zgodnie z wyborem.
+- [ ] Po instalacji jest skrót TrayDay w menu Start i wpis w Ustawienia → Aplikacje.
+- [ ] Pobrany instalator zgadza się z `SHA256SUMS` (`Get-FileHash TrayDay-Setup-<wersja>.exe`), a `gh attestation verify TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday` potwierdza pochodzenie.
+- [ ] Instalacja nowej wersji na starszą, gdy program działa: instalator zamyka program, ustawienia i kalendarze zostają.
+- [ ] Odinstalowanie: pytanie o usunięcie ustawień; „Nie” zostawia `%APPDATA%\CalendarFlyout`, „Tak” usuwa oba katalogi. Wpis autostartu znika w obu przypadkach.
+- [ ] Na czystym systemie bez .NET program startuje (instalator ma .NET w środku).
+
+## Start i panel
+
+- [ ] Ikona w zasobniku pokazuje dzisiejszy dzień i zmienia go o północy.
+- [ ] Kliknięcie ikony i Win+Shift+K otwierają panel nad zegarem; Esc i kliknięcie obok go zamykają.
+- [ ] Drugie uruchomienie programu nie tworzy drugiej ikony, tylko pokazuje panel.
+- [ ] Skrót zajęty przez inny program: dymek z informacją, ikona nadal działa.
+- [ ] Panel przy pasku zadań u góry, z boku i na drugim monitorze (inna skala DPI) jest w całości widoczny.
+
+## Kalendarze iCal
+
+- [ ] Tajny adres iCal z Google: „Testuj” podaje nazwę i liczbę wydarzeń, po zapisaniu wydarzenia są w panelu w kolorze kalendarza.
+- [ ] Publiczny kalendarz z kodu `<iframe>` albo linku `embed?src=`: adres jest zamieniany, test przechodzi.
+- [ ] Bez sieci panel pokazuje wydarzenia z pamięci podręcznej.
+- [ ] Wydarzenia cykliczne (co tydzień, co miesiąc, z wyjątkami) i całodniowe są w dobrych dniach, także po zmianie czasu.
+
+## Konto Google
+
+- [ ] Wczytanie pliku klienta OAuth, „Połącz konto Google”, logowanie w przeglądarce; lista kalendarzy pojawia się w ustawieniach.
+- [ ] Przycisk „+” dodaje wydarzenie do wybranego kalendarza; widać je w Kalendarzu Google.
+- [ ] „Rozłącz” unieważnia dostęp (znika z myaccount.google.com/connections).
+
+## Spotkania
+
+- [ ] „Dołącz” przy wydarzeniu z Teams, Meet, Zoom i ClickMeeting otwiera właściwy link; wydarzenie z innym linkiem nie ma przycisku.
+
+## Aktualizacje i „O programie”
+
+- [ ] „O programie…” w menu ikony pokazuje numer wersji zgodny z instalatorem; „Tak” otwiera stronę projektu.
+- [ ] Starsza wersja programu (np. 1.0.0 zbudowana z tagu z podmienionym numerem na 0.9.0) minutę po starcie pokazuje dymek o nowej wersji; kliknięcie dymka i pozycja „Pobierz wersję …” otwierają stronę wydań.
+- [ ] Odznaczenie „Informuj o nowych wersjach” w Ustawieniach: po ponownym uruchomieniu program nie łączy się z api.github.com (np. widać w Monitorze zasobów, karta Sieć).
+- [ ] Bez sieci przy starcie: żadnego komunikatu o błędzie.
