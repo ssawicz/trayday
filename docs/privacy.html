@@ -3,21 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Polityka prywatności – TrayDay</title>
-<style>body{font-family:Segoe UI,system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;line-height:1.55;color:#222}</style>
+<meta name="color-scheme" content="light dark">
+<title>TrayDay: polityka prywatności</title>
+<style>body{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 16px;line-height:1.55}a{color:LinkText}</style>
 </head>
 <body>
-<h1>Polityka prywatności – TrayDay</h1>
-<p>TrayDay to darmowa aplikacja desktopowa open source dla systemu Windows. Autor aplikacji nie otrzymuje, nie przechowuje ani nie przetwarza żadnych danych jej użytkowników.</p>
+<h1>Polityka prywatności TrayDay</h1>
+<p>TrayDay to darmowy program open source dla Windows. Autor programu nie otrzymuje, nie przechowuje ani nie przetwarza danych jego użytkowników.</p>
 <h2>Jakie dane są używane</h2>
-<p>Po zalogowaniu kontem Google aplikacja odczytuje listę kalendarzy użytkownika oraz wydarzenia w tych kalendarzach, a na wyraźne polecenie użytkownika tworzy nowe wydarzenia. Zakresy: <code>calendar.calendarlist.readonly</code> i <code>calendar.events</code>.</p>
+<p>Po zalogowaniu kontem Google program odczytuje listę kalendarzy użytkownika i wydarzenia w tych kalendarzach. Nowe wydarzenia tworzy tylko wtedy, gdy użytkownik je doda. Program używa zakresów <code>calendar.calendarlist.readonly</code> i <code>calendar.events</code>.</p>
 <h2>Gdzie dane są przechowywane</h2>
-<p>Dane są przetwarzane wyłącznie lokalnie na komputerze użytkownika. Token dostępu i kopia pobranych wydarzeń są zapisane w profilu użytkownika Windows i zaszyfrowane mechanizmem Windows DPAPI. Aplikacja nie ma własnego serwera, nie wysyła danych do osób trzecich, nie używa ich do reklam ani analityki.</p>
+<p>Dane zostają na komputerze użytkownika. Token dostępu i kopia pobranych wydarzeń leżą w profilu użytkownika Windows, zaszyfrowane mechanizmem Windows DPAPI. Program nie ma własnego serwera, nie przekazuje danych osobom trzecim i nie używa ich do reklam ani analityki.</p>
 <h2>Połączenia sieciowe</h2>
-<p>Aplikacja łączy się tylko z adresami kalendarzy iCal dodanymi przez użytkownika oraz, jeśli użytkownik połączy konto Google, z serwerami Google (logowanie i Google Calendar API) przez klienta OAuth z własnego projektu Google Cloud użytkownika.</p>
-<p>Poza tym, jeśli użytkownik tego nie wyłączy (Ustawienia, „Informuj o nowych wersjach”), aplikacja po starcie i raz na dobę pobiera z <code>api.github.com</code> publiczną listę wydań TrayDay, żeby powiadomić o nowej wersji. To zapytanie nie zawiera żadnych danych z aplikacji.</p>
+<p>Program łączy się z adresami kalendarzy iCal dodanymi przez użytkownika, a jeśli użytkownik połączy konto Google, także z serwerami Google (logowanie i Google Calendar API). Do Google łączy się przez klienta OAuth z projektu Google Cloud, który użytkownik utworzył sam.</p>
+<p>Po starcie i raz na dobę program pobiera też z <code>api.github.com</code> publiczną listę wydań TrayDay, żeby powiadomić o nowej wersji. To zapytanie nie zawiera danych z programu, a użytkownik może je wyłączyć w Ustawieniach polem „Informuj o nowych wersjach”.</p>
 <h2>Usunięcie danych i cofnięcie dostępu</h2>
-<p>Przycisk „Rozłącz” w ustawieniach aplikacji unieważnia token w Google i usuwa dane z komputera. Dostęp można też cofnąć na stronie <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
-<p>Wykorzystanie informacji otrzymanych z interfejsów API Google jest zgodne z <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, w tym z wymaganiami Limited Use.</p>
+<p>Przycisk „Rozłącz” w ustawieniach programu unieważnia token w Google i usuwa dane z komputera. Dostęp można też cofnąć na stronie <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
+<p>Program korzysta z informacji z interfejsów API Google zgodnie z <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, w tym z wymaganiami Limited Use.</p>
 </body>
 </html>

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -114,15 +115,28 @@ namespace CalendarFlyout.UI
             WeekdayHeader.Children.Clear();
             foreach (var name in new[] { "pn", "wt", "śr", "cz", "pt", "so", "nd" })
             {
-                WeekdayHeader.Children.Add(new TextBlock
-                {
-                    Text = name,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Foreground = (Brush)FindResource("Subtle"),
-                    FontSize = 12,
-                    Margin = new Thickness(0, 4, 0, 4),
-                });
+                var t = Text(name, Tertiary, 12);
+                t.HorizontalAlignment = HorizontalAlignment.Center;
+                t.Margin = new Thickness(0, 4, 0, 4);
+                WeekdayHeader.Children.Add(t);
             }
+        }
+
+        // Klucze pędzli motywu Fluent: trzy role tekstu i akcent systemowy.
+        private const string Primary = "TextFillColorPrimaryBrush";
+        private const string Secondary = "TextFillColorSecondaryBrush";
+        private const string Tertiary = "TextFillColorTertiaryBrush";
+        private const string Disabled = "TextFillColorDisabledBrush";
+        private const string AccentFill = "AccentFillColorDefaultBrush";
+        private const string AccentText = "AccentTextFillColorPrimaryBrush";
+        private const string OnAccent = "TextOnAccentFillColorPrimaryBrush";
+
+        /// <summary>Tekst z kolorem z motywu; SetResourceReference przemalowuje go po zmianie motywu w Windows.</summary>
+        private static TextBlock Text(string text, string brushKey, double size = 13)
+        {
+            var t = new TextBlock { Text = text, FontSize = size, TextTrimming = TextTrimming.CharacterEllipsis };
+            t.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+            return t;
         }
 
         private void RenderMonth()
@@ -144,7 +158,6 @@ namespace CalendarFlyout.UI
                 }
             }
 
-            var accent = (Brush)FindResource("Accent");
             for (int i = 0; i < 42; i++)
             {
                 var day = gridStart.AddDays(i);
@@ -152,29 +165,39 @@ namespace CalendarFlyout.UI
                 bool isToday = day == DateTime.Today;
                 bool isSelected = day == _selected.Date;
 
-                var number = new TextBlock
-                {
-                    Text = day.Day.ToString(Pl),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = isToday ? Brushes.Black : inMonth ? Brushes.White : new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)),
-                    FontWeight = isToday ? FontWeights.SemiBold : FontWeights.Normal,
-                };
+                var number = Text(day.Day.ToString(Pl), isToday ? OnAccent : inMonth ? Primary : Disabled);
+                number.HorizontalAlignment = HorizontalAlignment.Center;
+                number.VerticalAlignment = VerticalAlignment.Center;
+                number.FontWeight = isToday ? FontWeights.Medium : FontWeights.Normal;
+                number.Typography.NumeralAlignment = FontNumeralAlignment.Tabular;
+
+                // dziś: pełne koło w akcencie systemu; wybrany dzień: sam obrys
                 var circle = new Grid { Width = 28, Height = 28 };
-                if (isToday) circle.Children.Add(new Ellipse { Fill = accent });
-                else if (isSelected) circle.Children.Add(new Ellipse { Stroke = accent, StrokeThickness = 1.5 });
+                if (isToday || isSelected)
+                {
+                    var ring = new Ellipse { StrokeThickness = isToday ? 0 : 1.5 };
+                    ring.SetResourceReference(isToday ? Shape.FillProperty : Shape.StrokeProperty, AccentFill);
+                    circle.Children.Add(ring);
+                }
                 circle.Children.Add(number);
 
-                var dotRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Height = 6, Margin = new Thickness(0, 1, 0, 0) };
+                // do trzech kropek w kolorach kalendarzy, które mają wydarzenie tego dnia
+                var dotRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Height = 4, Margin = new Thickness(0, 4, 0, 0) };
                 if (dots.TryGetValue(day, out var colors))
                     foreach (var c in colors)
-                        dotRow.Children.Add(new Ellipse { Width = 5, Height = 5, Margin = new Thickness(1, 0, 1, 0), Fill = BrushFrom(c), Opacity = inMonth ? 1 : 0.5 });
+                        dotRow.Children.Add(new Ellipse { Width = 4, Height = 4, Margin = new Thickness(1, 0, 1, 0), Fill = BrushFrom(c), Opacity = inMonth ? 1 : 0.4 });
 
                 var content = new StackPanel();
                 content.Children.Add(circle);
                 content.Children.Add(dotRow);
 
-                var btn = new Button { Style = (Style)FindResource("DayButton"), Content = content };
+                var btn = new Button
+                {
+                    Style = (Style)FindResource("DayButton"),
+                    Content = content,
+                    ToolTip = Capitalize(day.ToString("dddd, d MMMM", Pl)),
+                };
+                AutomationProperties.SetName(btn, day.ToString("d MMMM yyyy", Pl));
                 var captured = day;
                 btn.Click += (_, _) =>
                 {
@@ -201,23 +224,16 @@ namespace CalendarFlyout.UI
                 if (dayEvents.Count == 0 && d != from) continue;
                 any |= dayEvents.Count > 0;
 
-                AgendaPanel.Children.Add(new TextBlock
-                {
-                    Text = DayLabel(d),
-                    Foreground = (Brush)FindResource("Subtle"),
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold,
-                    Margin = new Thickness(10, AgendaPanel.Children.Count == 0 ? 4 : 10, 0, 2),
-                });
+                var label = Text(DayLabel(d), Secondary, 12);
+                label.FontWeight = FontWeights.Medium;
+                label.Margin = new Thickness(8, AgendaPanel.Children.Count == 0 ? 4 : 12, 0, 4);
+                AgendaPanel.Children.Add(label);
 
                 if (dayEvents.Count == 0)
                 {
-                    AgendaPanel.Children.Add(new TextBlock
-                    {
-                        Text = "Brak wydarzeń",
-                        Foreground = (Brush)FindResource("Subtle"),
-                        Margin = new Thickness(10, 2, 0, 2),
-                    });
+                    var none = Text("Brak wydarzeń", Tertiary);
+                    none.Margin = new Thickness(8, 4, 0, 4);
+                    AgendaPanel.Children.Add(none);
                     continue;
                 }
                 foreach (var e in dayEvents) AgendaPanel.Children.Add(BuildEventRow(e, d));
@@ -225,46 +241,30 @@ namespace CalendarFlyout.UI
 
             if (!any && _svc.LastRefresh != null)
             {
-                AgendaPanel.Children.Add(new TextBlock
-                {
-                    Text = $"Nic więcej w ciągu {_agendaDays} dni.",
-                    Foreground = (Brush)FindResource("Subtle"),
-                    FontSize = 12,
-                    Margin = new Thickness(10, 8, 0, 4),
-                });
+                var empty = Text($"Brak wydarzeń w ciągu {_agendaDays} dni", Tertiary, 12);
+                empty.Margin = new Thickness(8, 8, 0, 4);
+                AgendaPanel.Children.Add(empty);
             }
             AgendaScroll.ScrollToTop();
         }
 
         private UIElement BuildEventRow(CalEvent e, DateTime day)
         {
-            var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+            var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            // kreska w kolorze kalendarza: ten sam znak co w ustawieniach
             var bar = new Rectangle { Fill = BrushFrom(e.Color), RadiusX = 2, RadiusY = 2, Margin = new Thickness(0, 2, 0, 2) };
             grid.Children.Add(bar);
 
-            var text = new StackPanel { Margin = new Thickness(10, 0, 6, 0) };
-            text.Children.Add(new TextBlock { Text = e.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            text.Children.Add(new TextBlock
-            {
-                Text = TimeLabel(e, day) + " · " + e.CalendarName,
-                Foreground = (Brush)FindResource("Subtle"),
-                FontSize = 12,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
+            // hierarchia kolorem, nie grubością: tytuł w kolorze głównym, reszta w drugorzędnym
+            var text = new StackPanel { Margin = new Thickness(8, 0, 8, 0) };
+            text.Children.Add(Text(e.Title, Primary));
+            text.Children.Add(Text(TimeLabel(e, day) + " · " + e.CalendarName, Secondary, 12));
             if (!string.IsNullOrWhiteSpace(e.Location) && !LinkExtractor.LooksLikeUrl(e.Location))
-            {
-                text.Children.Add(new TextBlock
-                {
-                    Text = e.Location,
-                    Foreground = (Brush)FindResource("Subtle"),
-                    FontSize = 12,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-            }
+                text.Children.Add(Text(e.Location, Secondary, 12));
             Grid.SetColumn(text, 1);
             grid.Children.Add(text);
 
@@ -274,18 +274,19 @@ namespace CalendarFlyout.UI
                 {
                     Style = (Style)FindResource("FlatButton"),
                     Content = "Dołącz",
-                    Foreground = (Brush)FindResource("Accent"),
                     VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = HostOf(e.JoinUrl),
                 };
+                join.SetResourceReference(ForegroundProperty, AccentText);
+                AutomationProperties.SetName(join, "Dołącz: " + e.Title);
                 var url = e.JoinUrl;
                 join.Click += (_, _) => OpenMeeting(url);
                 Grid.SetColumn(join, 2);
                 grid.Children.Add(join);
             }
 
-            var row = new Border { Padding = new Thickness(10, 6, 6, 6), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Child = grid };
-            row.MouseEnter += (_, _) => row.Background = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+            var row = new Border { Padding = new Thickness(8), CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Child = grid };
+            row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
             if (!e.AllDay && e.End <= DateTime.Now && e.End > e.Start) row.Opacity = 0.55;
             if (!string.IsNullOrWhiteSpace(e.Description))
@@ -306,13 +307,13 @@ namespace CalendarFlyout.UI
             var errors = _svc.Errors;
             if (errors.Count > 0)
             {
-                s += " · problem: " + errors.Count;
-                StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xB9, 0x00));
+                s += errors.Count == 1 ? " · 1 kalendarz z błędem" : $" · kalendarze z błędem: {errors.Count}";
+                StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
                 StatusText.ToolTip = string.Join(Environment.NewLine, errors);
             }
             else
             {
-                StatusText.Foreground = (Brush)FindResource("Subtle");
+                StatusText.SetResourceReference(TextBlock.ForegroundProperty, Tertiary);
                 StatusText.ToolTip = null;
             }
             StatusText.Text = s;
@@ -380,7 +381,7 @@ namespace CalendarFlyout.UI
             bool endsToday = e.End.Date == day || (e.End.TimeOfDay == TimeSpan.Zero && e.End.Date == day.AddDays(1));
             var s = startsToday ? e.Start.ToString("HH:mm", Pl) : "…";
             var en = endsToday ? e.End.ToString("HH:mm", Pl) : "…";
-            return e.End > e.Start ? $"{s} – {en}" : s;
+            return e.End > e.Start ? $"{s}–{en}" : s;
         }
 
         private static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;

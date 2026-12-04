@@ -94,7 +94,7 @@ namespace CalendarFlyout.Core
                 {
                     var err = ReadError(json);
                     throw err == "invalid_grant"
-                        ? new GoogleAuthException("dostęp wygasł lub odwołany – połącz konto ponownie", needsReconnect: true)
+                        ? new GoogleAuthException("dostęp wygasł albo został odwołany, połącz konto ponownie", needsReconnect: true)
                         : new GoogleAuthException($"błąd logowania Google ({err ?? ((int)resp.StatusCode).ToString()})");
                 }
                 using var doc = JsonDocument.Parse(json);
@@ -202,7 +202,7 @@ namespace CalendarFlyout.Core
                 var q = HttpUtility.ParseQueryString(target[(qIdx + 1)..]);
                 if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(q["state"] ?? ""), Encoding.ASCII.GetBytes(expectedState)))
                 {
-                    await RespondAsync(stream, 400, "Niezgodny parametr state – zamknij to okno i spróbuj ponownie.", ct).ConfigureAwait(false);
+                    await RespondAsync(stream, 400, "Niezgodny parametr state. Zamknij to okno i spróbuj ponownie.", ct).ConfigureAwait(false);
                     continue;
                 }
                 if (q["error"] is { } error)

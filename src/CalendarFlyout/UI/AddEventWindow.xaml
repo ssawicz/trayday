@@ -1,35 +1,35 @@
 <Window x:Class="CalendarFlyout.UI.AddEventWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Nowe wydarzenie" Width="460" SizeToContent="Height" ResizeMode="NoResize"
-        WindowStartupLocation="CenterScreen" Background="#FF202020" Foreground="#FFFFFFFF"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Topmost="True">
-    <Window.Resources>
-        <Style TargetType="TextBlock" x:Key="Label">
-            <Setter Property="Margin" Value="0,10,0,4" />
-            <Setter Property="Foreground" Value="#FFC8C8C8" />
-        </Style>
-        <Style TargetType="Button">
-            <Setter Property="Padding" Value="14,5" />
-            <Setter Property="MinWidth" Value="90" />
-        </Style>
-    </Window.Resources>
+        Title="Nowe wydarzenie" Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" Topmost="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13">
+    <!-- Kontrolki i kolory z motywu Fluent; odstępy na siatce 4 px. -->
+    <StackPanel Margin="24,16,24,20">
+        <TextBlock Style="{StaticResource FieldLabel}" Margin="0,0,0,4" Text="Tytuł" />
+        <TextBox x:Name="TitleBox" />
 
-    <StackPanel Margin="18">
-        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="Tytuł" />
-        <TextBox x:Name="TitleBox" Padding="4,3" />
+        <TextBlock Style="{StaticResource FieldLabel}" Text="Kalendarz" />
+        <ComboBox x:Name="CalendarBox" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+                <!-- ta sama kreska koloru kalendarza co w agendzie i w ustawieniach -->
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Style="{StaticResource CalendarBar}" Background="{Binding Color}" />
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
 
-        <TextBlock Style="{StaticResource Label}" Text="Kalendarz" />
-        <ComboBox x:Name="CalendarBox" DisplayMemberPath="Name" />
-
-        <CheckBox x:Name="AllDayBox" Content="Cały dzień" Foreground="White" Margin="0,12,0,0"
+        <CheckBox x:Name="AllDayBox" Content="Cały dzień" Margin="0,12,0,0"
                   Checked="AllDay_Changed" Unchecked="AllDay_Changed" />
 
         <Grid Margin="0,4,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="90" />
+                <ColumnDefinition Width="96" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -37,28 +37,30 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <TextBlock Style="{StaticResource Label}" Text="Początek" />
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Początek" />
             <DatePicker x:Name="StartDate" Grid.Row="1" SelectedDateFormat="Long" />
-            <TextBlock x:Name="StartTimeLabel" Style="{StaticResource Label}" Grid.Column="2" Text="Godzina" />
-            <TextBox x:Name="StartTime" Grid.Row="1" Grid.Column="2" Padding="4,3" Text="10:00" VerticalContentAlignment="Center" />
+            <TextBlock x:Name="StartTimeLabel" Style="{StaticResource FieldLabel}" Grid.Column="2" Text="Godzina" />
+            <TextBox x:Name="StartTime" Grid.Row="1" Grid.Column="2" Text="10:00" VerticalContentAlignment="Center" />
 
-            <TextBlock Style="{StaticResource Label}" Grid.Row="2" Text="Koniec" />
+            <TextBlock Style="{StaticResource FieldLabel}" Grid.Row="2" Text="Koniec" />
             <DatePicker x:Name="EndDate" Grid.Row="3" SelectedDateFormat="Long" />
-            <TextBlock x:Name="EndTimeLabel" Style="{StaticResource Label}" Grid.Row="2" Grid.Column="2" Text="Godzina" />
-            <TextBox x:Name="EndTime" Grid.Row="3" Grid.Column="2" Padding="4,3" Text="11:00" VerticalContentAlignment="Center" />
+            <TextBlock x:Name="EndTimeLabel" Style="{StaticResource FieldLabel}" Grid.Row="2" Grid.Column="2" Text="Godzina" />
+            <TextBox x:Name="EndTime" Grid.Row="3" Grid.Column="2" Text="11:00" VerticalContentAlignment="Center" />
         </Grid>
 
-        <TextBlock Style="{StaticResource Label}" Text="Miejsce (opcjonalnie)" />
-        <TextBox x:Name="LocationBox" Padding="4,3" />
+        <TextBlock Style="{StaticResource FieldLabel}" Text="Miejsce (opcjonalnie)" />
+        <TextBox x:Name="LocationBox" />
 
-        <TextBlock Style="{StaticResource Label}" Text="Opis (opcjonalnie)" />
-        <TextBox x:Name="DescriptionBox" Padding="4,3" Height="70" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+        <TextBlock Style="{StaticResource FieldLabel}" Text="Opis (opcjonalnie)" />
+        <TextBox x:Name="DescriptionBox" Height="72" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                 VerticalContentAlignment="Top" />
 
-        <TextBlock x:Name="StatusText" Margin="0,10,0,0" TextWrapping="Wrap" />
+        <TextBlock x:Name="StatusText" Margin="0,12,0,0" TextWrapping="Wrap" />
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button x:Name="SaveButton" Content="Dodaj" IsDefault="True" Click="Save_Click" Margin="0,0,8,0" />
-            <Button Content="Anuluj" IsCancel="True" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="SaveButton" Content="Dodaj" IsDefault="True" Click="Save_Click" MinWidth="96"
+                    Style="{DynamicResource AccentButtonStyle}" Margin="0,0,8,0" />
+            <Button Content="Anuluj" IsCancel="True" MinWidth="96" />
         </StackPanel>
     </StackPanel>
 </Window>

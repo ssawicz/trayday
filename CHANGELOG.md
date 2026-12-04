@@ -1,31 +1,54 @@
 # Zmiany
 
-Opis wydań. Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), więc nagłówek musi mieć postać `## <wersja> - <data>`.
+Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
-## 1.1.0 - 2026-12-04
+## 1.2.0 - 2026-12-04
 
-Powiadomienia o nowych wersjach, okno „O programie” i automatyczne wydania. Instalator jest niepodpisany, więc Windows SmartScreen ostrzega o nieznanym wydawcy.
+Nowy wygląd w stylu Windows 11. Instalator nadal nie ma podpisu cyfrowego, więc SmartScreen ostrzega o nieznanym wydawcy.
 
-Zmiany sprawdzono testami automatycznymi. W działającym programie nie zostały jeszcze przeklikane: dymek z powiadomieniem, pozycja menu „Pobierz wersję…” i nowe pole w Ustawieniach. Lista rzeczy do przejścia ręcznie jest w `TESTY-RECZNE.md`.
+Panel, ustawienia i okno nowego wydarzenia zostały sprawdzone na podglądzie w motywie jasnym i ciemnym. W działającym programie nikt ich jeszcze nie przeklikał, a na Windows 10 nowy wygląd nie był sprawdzany. Lista rzeczy do przejścia ręcznie jest w `TESTY-RECZNE.md`.
 
 ### Zmiany
 
-- Powiadomienie o nowej wersji: po starcie i potem raz na dobę program pyta API GitHuba o listę wydań. Gdy jest nowsza wersja, pokazuje dymek i pozycję „Pobierz wersję …” na górze menu ikony. Kliknięcie otwiera stronę wydania; program niczego nie pobiera ani nie instaluje sam. Do wyłączenia w Ustawieniach („Informuj o nowych wersjach”). To jedyne połączenie, którego nie zlecasz sam, i nie wysyła żadnych danych z programu.
-- „O programie…” w menu ikony: numer wersji, licencja i link do repozytorium.
-- Odporność parsera iCal na uszkodzone i złośliwe pliki .ics: błędne liczby w RRULE i ogromne DURATION nie wyłączają już całego kalendarza, a długie listy BYDAY/BYMONTHDAY nie zawieszają panelu (jedno zepsute wydarzenie jest pomijane).
-- Nazwa programu widoczna dla użytkownika: TrayDay.
-- Wydania budowane w GitHub Actions z pliku `SHA256SUMS` i atestacją pochodzenia; CI uruchamia testy przy każdym pushu.
+- Program idzie za motywem Windows: jasny albo ciemny, z kolorem akcentu ustawionym w systemie. Kontrolki w ustawieniach i w oknie nowego wydarzenia (przyciski, karty, pola, lista rozwijana, wybór daty) wyglądają jak w Windows 11; wcześniej były jasnymi kontrolkami WPF na ciemnym tle.
+- Panel ma uporządkowane odstępy i jedną linię lewej krawędzi dla zegara, miesiąca i agendy. Tytuły wydarzeń są zwykłą czcionką, a ważniejsze od reszty są dzięki kolorowi. Data pod zegarem nie jest już w kolorze akcentu.
+- Kreska w kolorze kalendarza, znana z agendy, jest teraz także na listach kalendarzy w ustawieniach i przy wyborze kalendarza w oknie nowego wydarzenia.
+- Przyciski w panelu mają widoczną ramkę przy obsłudze klawiaturą i nazwy dla czytników ekranu.
+- Drobne poprawki tekstów, np. „Brak wydarzeń w ciągu 7 dni” zamiast „Nic więcej w ciągu 7 dni.”, a przy błędzie pobierania liczba kalendarzy z błędem.
+- Program działa na .NET 10 (wsparcie do listopada 2028) zamiast .NET 8. Instalator ma .NET w środku, więc niczego nie trzeba doinstalowywać.
 
 ### Przed aktualizacją
 
-- Instalator 1.1.0 zastępuje 1.0.0 w miejscu (ten sam identyfikator aplikacji). Ustawienia, adresy kalendarzy i połączenie z Google zostają.
-- Wersja 1.0.0 nie ma sprawdzania aktualizacji, więc o tym wydaniu nie powie: trzeba ją zaktualizować ręcznie.
+- Instalator 1.2.0 zastępuje poprzednią wersję w miejscu. Ustawienia, adresy kalendarzy i połączenie z Google zostają.
+- Wersja 1.1.0 pokaże powiadomienie o tym wydaniu. Wersja 1.0.0 nie sprawdza aktualizacji, więc trzeba ją zaktualizować ręcznie.
 
 ### Pliki
 
-- `TrayDay-Setup-1.1.0.exe` – instalator dla Windows 10 1809+/11 (x64), z .NET w środku.
-- `SHA256SUMS` – suma kontrolna instalatora.
+- `TrayDay-Setup-1.2.0.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku.
+- `SHA256SUMS`: suma kontrolna instalatora.
+
+## 1.1.0 - 2026-12-04
+
+Powiadomienia o nowych wersjach, okno „O programie” i wydania budowane automatycznie.
+
+### Zmiany
+
+- Po starcie i potem raz na dobę program pobiera z API GitHuba listę wydań. Gdy jest nowsza wersja, pokazuje dymek i pozycję „Pobierz wersję …” na górze menu ikony, która otwiera stronę wydania. Program niczego sam nie pobiera ani nie instaluje, a zapytanie nie zawiera danych z programu. Powiadomienia wyłącza pole „Informuj o nowych wersjach” w Ustawieniach.
+- Menu ikony ma pozycję „O programie…” z numerem wersji, licencją i linkiem do repozytorium.
+- Uszkodzony albo złośliwy plik .ics nie wyłącza już całego kalendarza: błędne liczby w RRULE i ogromne DURATION powodują pominięcie jednego wydarzenia, a długie listy BYDAY i BYMONTHDAY nie zawieszają panelu.
+- Program nazywa się TrayDay.
+- Wydania buduje GitHub Actions, z plikiem `SHA256SUMS` i atestacją pochodzenia. CI uruchamia testy przy każdym pushu.
+
+### Przed aktualizacją
+
+- Instalator 1.1.0 zastępuje 1.0.0 w miejscu. Ustawienia, adresy kalendarzy i połączenie z Google zostają.
+- Wersja 1.0.0 nie sprawdza aktualizacji, więc o tym wydaniu nie powie.
+
+### Pliki
+
+- `TrayDay-Setup-1.1.0.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku.
+- `SHA256SUMS`: suma kontrolna instalatora.
 
 ## 1.0.0 - 2026-12-04
 
-Pierwsze wydanie: panel kalendarza nad zegarem Windows 11, adresy iCal i konto Google, przycisk „Dołącz”, dodawanie wydarzeń, instalator bez uprawnień administratora.
+Pierwsze wydanie: panel kalendarza nad zegarem Windows 11, adresy iCal i konto Google, przycisk „Dołącz”, dodawanie wydarzeń i instalator bez uprawnień administratora.

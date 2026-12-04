@@ -5,7 +5,7 @@ cd /d "%~dp0"
 where dotnet >nul 2>&1
 if errorlevel 1 (
     echo Brak .NET SDK. Zainstaluj poleceniem:
-    echo     winget install Microsoft.DotNet.SDK.8
+    echo     winget install Microsoft.DotNet.SDK.10
     exit /b 1
 )
 

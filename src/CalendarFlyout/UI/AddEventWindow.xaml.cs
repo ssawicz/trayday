@@ -107,7 +107,7 @@ namespace CalendarFlyout.UI
 
         private void Fail(string msg)
         {
-            StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x99, 0x80));
+            StatusText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
             StatusText.Text = msg;
         }
     }

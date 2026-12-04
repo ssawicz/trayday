@@ -42,16 +42,16 @@ namespace CalendarFlyout.UI
             _http = http;
             _onChanged = onChanged;
 
+            // próbki kolorów jako proste kółka (przycisk Fluent zmieniałby im tło po najechaniu)
             foreach (var (name, hex) in Palette)
             {
-                var b = new Button
+                var swatch = new Border
                 {
-                    Width = 22, Height = 22, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(0, 0, 4, 0),
-                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)),
-                    BorderThickness = new Thickness(0), ToolTip = name,
+                    Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 4, 0),
+                    Background = SafeBrush(hex), ToolTip = name, Cursor = System.Windows.Input.Cursors.Hand,
                 };
-                b.Click += (_, _) => ColorBox.Text = hex;
-                ColorPanel.Children.Add(b);
+                swatch.MouseLeftButtonUp += (_, _) => ColorBox.Text = hex;
+                ColorPanel.Children.Add(swatch);
             }
 
             _loading = true;
@@ -72,14 +72,27 @@ namespace CalendarFlyout.UI
             CalList.Items.Clear();
             foreach (var c in _settings.Calendars)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 3, 4, 3) };
-                row.Children.Add(new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 8, 0), Background = SafeBrush(c.Color) });
-                row.Children.Add(new TextBlock { Text = c.Name, Foreground = c.Enabled ? Brushes.White : Brushes.Gray });
-                if (!c.Enabled) row.Children.Add(new TextBlock { Text = "  (ukryty)", Foreground = Brushes.Gray });
-                var item = new ListBoxItem { Content = row, Tag = c };
+                var item = new ListBoxItem { Content = CalendarRow(c.Name, c.Color, c.Enabled ? null : "ukryty", c.Enabled), Tag = c };
                 CalList.Items.Add(item);
                 if (c.Id == selectId) CalList.SelectedItem = item;
             }
+        }
+
+        /// <summary>Wiersz listy kalendarzy: kreska w kolorze kalendarza (ten sam znak co w agendzie), nazwa i dopisek.</summary>
+        internal static StackPanel CalendarRow(string name, string color, string? note, bool active = true, bool padded = true)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = padded ? new Thickness(0, 4, 0, 4) : new Thickness(0) };
+            row.Children.Add(new Border { Style = (Style)Application.Current.FindResource("CalendarBar"), Background = SafeBrush(color), Opacity = active ? 1 : 0.4 });
+            var title = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center };
+            title.SetResourceReference(TextBlock.ForegroundProperty, active ? "TextFillColorPrimaryBrush" : "TextFillColorTertiaryBrush");
+            row.Children.Add(title);
+            if (note != null)
+            {
+                var n = new TextBlock { Text = note, FontSize = 12, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                n.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+                row.Children.Add(n);
+            }
+            return row;
         }
 
         private void CalList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -214,8 +227,8 @@ namespace CalendarFlyout.UI
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-        private void Fail(string msg) { StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x99, 0x80)); StatusText.Text = msg; }
-        private void Ok(string msg) { StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x8C, 0xE0, 0x9C)); StatusText.Text = msg; }
+        private void Fail(string msg) { StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush"); StatusText.Text = msg; }
+        private void Ok(string msg) { StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorSuccessBrush"); StatusText.Text = msg; }
 
         private static Brush SafeBrush(string hex)
         {

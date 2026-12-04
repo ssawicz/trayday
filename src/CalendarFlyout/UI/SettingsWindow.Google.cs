@@ -18,18 +18,18 @@ namespace CalendarFlyout.UI
         {
             if (!_google.HasClient)
             {
-                GoogleStatus.Text = "Konto Google: nie skonfigurowano";
-                GoogleHint.Text = "Krok 1: wczytaj plik client_secret_….json pobrany z Google Cloud (klient OAuth typu „Aplikacja komputerowa”). Instrukcja jest w README.md.";
+                GoogleStatus.Text = "Konto Google nie jest skonfigurowane";
+                GoogleHint.Text = "Krok 1 z 2: wczytaj plik client_secret_….json z Google Cloud (klient OAuth typu „Aplikacja komputerowa”). Jak go utworzyć, opisuje strona github.com/ssawicz/trayday.";
             }
             else if (!_google.IsConnected)
             {
-                GoogleStatus.Text = "Konto Google: niepołączone";
-                GoogleHint.Text = "Krok 2: kliknij „Połącz konto Google” i zaloguj się w przeglądarce. Jeśli Google pokaże ostrzeżenie o niezweryfikowanej aplikacji, to Twój własny projekt: Zaawansowane → Przejdź do aplikacji.";
+                GoogleStatus.Text = "Konto Google nie jest połączone";
+                GoogleHint.Text = "Krok 2 z 2: kliknij „Połącz konto Google” i zaloguj się w przeglądarce. Ostrzeżenie o niezweryfikowanej aplikacji dotyczy Twojego własnego projektu: wybierz „Zaawansowane” i „Przejdź do …”.";
             }
             else
             {
                 GoogleStatus.Text = "Połączono: " + (_google.AccountName ?? "konto Google");
-                GoogleHint.Text = "Zaznacz kalendarze do pokazania. Wydarzenia możesz dodawać w kalendarzach z prawem zapisu (przycisk + w kalendarzu).";
+                GoogleHint.Text = "Zaznacz kalendarze, które mają się pokazywać. Wydarzenia dodasz przyciskiem + w panelu, do kalendarzy z prawem zapisu.";
             }
 
             GoogleConnectButton.IsEnabled = _google.HasClient;
@@ -40,16 +40,17 @@ namespace CalendarFlyout.UI
             GoogleList.Items.Clear();
             foreach (var c in _google.Calendars)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 3, 4, 3) };
-                var check = new CheckBox { IsChecked = c.Enabled, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+                // pole wyboru zawiera cały wiersz (kreska koloru + nazwa), więc klik w nazwę też przełącza
+                var check = new CheckBox
+                {
+                    IsChecked = c.Enabled,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Content = CalendarRow(c.Name, c.Color, c.CanWrite ? null : "tylko odczyt", padded: false),
+                };
                 var id = c.Id;
                 check.Checked += async (_, _) => await ToggleGoogle(id, true);
                 check.Unchecked += async (_, _) => await ToggleGoogle(id, false);
-                row.Children.Add(check);
-                row.Children.Add(new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 8, 0), Background = SafeBrush(c.Color), VerticalAlignment = VerticalAlignment.Center });
-                row.Children.Add(new TextBlock { Text = c.Name, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
-                if (!c.CanWrite) row.Children.Add(new TextBlock { Text = "  (tylko odczyt)", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center });
-                GoogleList.Items.Add(new ListBoxItem { Content = row, Focusable = false });
+                GoogleList.Items.Add(new ListBoxItem { Content = check, Focusable = false });
             }
         }
 
@@ -147,7 +148,7 @@ namespace CalendarFlyout.UI
             GoogleDisconnectButton.IsEnabled = !busy && _google.IsConnected;
         }
 
-        private void GoogleFail(string msg) { GoogleMessage.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x99, 0x80)); GoogleMessage.Text = msg; }
-        private void GoogleOk(string msg) { GoogleMessage.Foreground = new SolidColorBrush(Color.FromRgb(0x8C, 0xE0, 0x9C)); GoogleMessage.Text = msg; }
+        private void GoogleFail(string msg) { GoogleMessage.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush"); GoogleMessage.Text = msg; }
+        private void GoogleOk(string msg) { GoogleMessage.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorSuccessBrush"); GoogleMessage.Text = msg; }
     }
 }

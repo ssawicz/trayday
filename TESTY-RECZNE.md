@@ -28,6 +28,13 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Skrót zajęty przez inny program: dymek z informacją, ikona nadal działa.
 - [ ] Panel przy pasku zadań u góry, z boku i na drugim monitorze (inna skala DPI) jest w całości widoczny.
 
+## Wygląd
+
+- [ ] Motyw ciemny i jasny w Windows (Ustawienia, Personalizacja, Kolory): panel, ustawienia i okno nowego wydarzenia mają kolory tego motywu. Przełączenie motywu przy otwartym panelu zmienia jego kolory bez ponownego uruchomienia.
+- [ ] Kolor akcentu z Windows jest w kółku dzisiejszego dnia, w przycisku „Dołącz”, w przycisku „Zapisz” i w „Dodaj”.
+- [ ] Tab w panelu przechodzi po przyciskach i dniach, a przycisk z fokusem ma widoczną ramkę.
+- [ ] Windows 10: panel i okna mają czytelne kontrolki (nowy wygląd nie był tam jeszcze sprawdzany).
+
 ## Kalendarze iCal
 
 - [ ] Tajny adres iCal z Google: „Testuj” podaje nazwę i liczbę wydarzeń, po zapisaniu wydarzenia są w panelu w kolorze kalendarza.
@@ -48,6 +55,6 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 ## Aktualizacje i „O programie”
 
 - [ ] „O programie…” w menu ikony pokazuje numer wersji zgodny z instalatorem; „Tak” otwiera stronę projektu.
-- [ ] Starsza wersja programu (np. 1.0.0 zbudowana z tagu z podmienionym numerem na 0.9.0) minutę po starcie pokazuje dymek o nowej wersji; kliknięcie dymka i pozycja „Pobierz wersję …” otwierają stronę wydań.
+- [ ] Zainstalowana starsza wersja ze sprawdzaniem aktualizacji (od 1.1.0) minutę po starcie pokazuje dymek o nowszym wydaniu; kliknięcie dymka i pozycja „Pobierz wersję …” otwierają stronę wydań.
 - [ ] Odznaczenie „Informuj o nowych wersjach” w Ustawieniach: po ponownym uruchomieniu program nie łączy się z api.github.com (np. widać w Monitorze zasobów, karta Sieć).
 - [ ] Bez sieci przy starcie: żadnego komunikatu o błędzie.

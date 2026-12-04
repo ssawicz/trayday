@@ -5,7 +5,7 @@ cd /d "%~dp0"
 where dotnet >nul 2>&1
 if errorlevel 1 (
     echo Brak .NET SDK. Zainstaluj poleceniem:
-    echo     winget install Microsoft.DotNet.SDK.8
+    echo     winget install Microsoft.DotNet.SDK.10
     echo i uruchom build.cmd ponownie w nowym oknie terminala.
     exit /b 1
 )
@@ -17,7 +17,7 @@ if /i "%MODE%"=="selfcontained" (
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true ^
         -o dist
 ) else (
-    echo Buduje wersje lekka ^(wymaga .NET 8 Desktop Runtime, ktory instaluje sie razem z SDK^)...
+    echo Buduje wersje lekka ^(wymaga .NET 10 Desktop Runtime, ktory instaluje sie razem z SDK^)...
     dotnet publish src\CalendarFlyout\CalendarFlyout.csproj -c Release -r win-x64 --self-contained false ^
         -p:PublishSingleFile=true -o dist
 )

@@ -1,160 +1,151 @@
 # TrayDay
 
 [![ci](https://github.com/ssawicz/trayday/actions/workflows/ci.yml/badge.svg)](https://github.com/ssawicz/trayday/actions/workflows/ci.yml)
-[![wydanie](https://img.shields.io/github/v/release/ssawicz/trayday?label=wydanie)](https://github.com/ssawicz/trayday/releases/latest)
+[![wydanie](https://img.shields.io/github/v/release/ssawicz/trayday?label=wydanie&cacheSeconds=3600)](https://github.com/ssawicz/trayday/releases/latest)
 [![licencja](https://img.shields.io/github/license/ssawicz/trayday?label=licencja)](LICENSE)
 
-*Kalendarz w zasobniku Windows: zerknij na plan dnia jednym kliknięciem w zegar.*
+Kalendarz w panelu nad zegarem Windows 11. Pokazuje siatkę miesiąca z kolorowymi kropkami kalendarzy i agendę na 7 dni, a przy spotkaniach w Teams, Meet, ClickMeeting i Zoom ma przycisk „Dołącz”.
+Panel otwiera się kliknięciem ikony w zasobniku (ikona pokazuje dzisiejszy dzień) albo skrótem Win+Shift+K i zamyka po kliknięciu obok lub klawiszem Esc. Wygląd, jasny albo ciemny, idzie za ustawieniem Windows.
 
-Panel kalendarza nad zegarem w Windows 11: siatka miesiąca, agenda na 7 dni, kolory kalendarzy, przycisk „Dołącz” dla Teams/Meet/ClickMeeting/Zoom.
-Otwiera się z ikony w zasobniku (pokazuje dzisiejszy dzień) albo skrótem **Win+Shift+K**. Zamyka się po kliknięciu obok lub klawiszem Esc.
+<p>
+  <img src="docs/img/panel-ciemny.png" alt="Panel TrayDay w motywie ciemnym: zegar, grudzień 2026 z kolorowymi kropkami kalendarzy i agenda z przyciskami Dołącz" width="300">
+  <img src="docs/img/panel-jasny.png" alt="Ten sam panel w motywie jasnym" width="300">
+</p>
 
-Źródła wydarzeń:
-- **adresy iCal** (.ics): Google Calendar, Outlook, USOS i każdy inny kalendarz z adresem iCal, także cudze kalendarze publiczne;
-- **konto Google** (Google Calendar API): kalendarze udostępnione i dodawanie wydarzeń z poziomu panelu.
+Na zrzutach są przykładowe wydarzenia. Kolor kółka dzisiejszego dnia i przycisku „Dołącz” to kolor akcentu ustawiony w Windows.
 
-> **English:** a calendar flyout for the Windows 11 taskbar clock: month grid, 7-day agenda, calendar colors and a „Join” button for online meetings.
-> Reads iCal (.ics) feeds and, optionally, Google Calendar via your own OAuth client. The interface is in Polish only.
-> Download the installer from [Releases](../../releases). Requires Windows 10 1809+ / Windows 11, x64; no administrator rights needed.
+Wydarzenia przychodzą z dwóch źródeł:
+- z adresów iCal (.ics): Google Calendar, Outlook, USOS i każdy kalendarz, który ma adres iCal, także cudzy kalendarz publiczny;
+- z konta Google przez Google Calendar API, co daje dostęp do kalendarzy udostępnionych i pozwala dodawać wydarzenia z panelu.
+
+> English: a calendar flyout above the Windows 11 taskbar clock with a month grid, a 7-day agenda, calendar colors and a "Join" button for online meetings.
+> It reads iCal (.ics) feeds and, optionally, Google Calendar through your own OAuth client. The interface is in Polish.
+> The installer is on the [Releases](../../releases) page. It needs Windows 10 1809 or later, x64, and no administrator rights.
 
 ## Stan projektu
 
-Bieżące wydanie to 1.1.0; opis zmian jest w [CHANGELOG.md](CHANGELOG.md). Program powstał na własny użytek i jest rozwijany na Windows 11 z kalendarzami Google.
+Bieżące wydanie i lista zmian są w [CHANGELOG.md](CHANGELOG.md). Program powstał na własny użytek i jest rozwijany na Windows 11 z kalendarzami Google.
 
-Parser iCal, OAuth i klient Google API, sprawdzanie wersji oraz cicha instalacja i odinstalowanie mają testy automatyczne (uruchamiane w CI).
-Bez potwierdzenia na innych komputerach: kalendarze z Outlooka i innych źródeł niż Google, pasek zadań w innym miejscu niż na dole,
-monitory z różną skalą, Windows 10 oraz powiadomienie o nowej wersji (dodane w 1.1.0).
-Lista kontrolna do przejścia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TESTY-RECZNE.md). Błędy i pomysły: [Issues](../../issues).
+Testy automatyczne w CI obejmują parser iCal, OAuth i klienta Google API oraz sprawdzanie wersji. Instalacja i odinstalowanie były sprawdzone w trybie cichym.
+Nikt jeszcze nie potwierdził na innym komputerze kalendarzy z Outlooka i innych źródeł niż Google, paska zadań u góry lub z boku, monitorów z różną skalą, Windows 10 ani powiadomienia o nowej wersji.
+Lista rzeczy do sprawdzenia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TESTY-RECZNE.md). Błędy i pomysły zgłaszaj w [Issues](../../issues).
 
 ## 1. Instalacja
 
-Pobierz `TrayDay-Setup-….exe` z zakładki [Releases](../../releases) i uruchom.
-Instalator nie wymaga uprawnień administratora i ma w środku .NET, więc nic więcej nie trzeba instalować.
-Program trafia do `%LOCALAPPDATA%\Programs\TrayDay`, dostaje skrót w menu Start i opcjonalnie autostart.
+Pobierz `TrayDay-Setup-….exe` ze strony [Releases](../../releases) i uruchom. Instalator nie wymaga uprawnień administratora i ma w środku .NET, więc niczego więcej nie trzeba instalować.
+Program trafia do `%LOCALAPPDATA%\Programs\TrayDay`, dostaje skrót w menu Start i, jeśli zostawisz zaznaczoną opcję, uruchamia się razem z Windows.
 
-Instalator nie jest podpisany certyfikatem, więc Windows SmartScreen może pokazać „System Windows ochronił ten komputer”.
-Kliknij **Więcej informacji → Uruchom mimo to**. Jeśli wolisz, zbuduj program sam ze źródeł (punkt 6).
+Instalator nie ma podpisu cyfrowego, dlatego SmartScreen może pokazać „System Windows ochronił ten komputer”. Kliknij „Więcej informacji”, a potem „Uruchom mimo to”. Możesz też zbudować program ze źródeł (punkt 6).
 
-Odinstalowanie: **Ustawienia → Aplikacje → TrayDay**. Deinstalator pyta, czy usunąć też ustawienia (domyślnie zostają).
+Program odinstalujesz w Ustawieniach Windows, w sekcji Aplikacje. Deinstalator zapyta, czy usunąć też ustawienia; domyślnie zostają.
 
-**Sprawdzenie pobranego pliku.** Każde wydanie od 1.1.0 ma plik `SHA256SUMS` i atestację pochodzenia z GitHub Actions,
-czyli dowód, że instalator zbudował workflow z tego repozytorium, a nie ktoś na swoim komputerze:
+### Sprawdzenie pobranego pliku
+
+Od wersji 1.1.0 każde wydanie ma plik `SHA256SUMS` i atestację pochodzenia z GitHub Actions. Atestacja potwierdza, że instalator zbudował workflow z tego repozytorium, z konkretnego commita:
 
 ```powershell
-Get-FileHash .\TrayDay-Setup-1.1.0.exe   # porównaj z SHA256SUMS
-gh attestation verify .\TrayDay-Setup-1.1.0.exe --repo ssawicz/trayday
+Get-FileHash .\TrayDay-Setup-<wersja>.exe   # porównaj z SHA256SUMS
+gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday
 ```
 
-**Aktualizacje.** Program po starcie i raz na dobę sprawdza, czy jest nowsza wersja, i pokazuje dymek z linkiem do strony wydania.
-Nową wersję instalujesz, uruchamiając jej instalator; ustawienia zostają. Powiadomienia wyłączysz w Ustawieniach.
+### Aktualizacje
+
+Po starcie i potem raz na dobę program sprawdza, czy jest nowsza wersja. Jeśli jest, pokazuje dymek, a w menu ikony pojawia się pozycja „Pobierz wersję …”, która otwiera stronę wydania.
+Nową wersję instalujesz jej instalatorem, a ustawienia zostają. Powiadomienia wyłączysz w Ustawieniach programu.
 
 ## 2. Adresy iCal z Google
 
 Dla każdego kalendarza, który chcesz widzieć:
 
-1. calendar.google.com → ⚙ → **Ustawienia** → po lewej kliknij kalendarz.
-2. Sekcja **Integracja kalendarza** → **Tajny adres w formacie iCal** → kopiuj.
-3. W programie: **Ustawienia → Nowy** → nazwa, kolor, wklej adres → **Testuj** → **Zapisz**.
+1. Na calendar.google.com otwórz Ustawienia (ikona koła zębatego) i po lewej kliknij kalendarz.
+2. W sekcji „Integracja kalendarza” skopiuj „Tajny adres w formacie iCal”.
+3. W programie otwórz Ustawienia, kliknij „Nowy”, wpisz nazwę, wybierz kolor i wklej adres. Kliknij „Testuj”, a potem „Zapisz”.
 
-Kalendarz subskrybowany w Google z zewnętrznego adresu (np. plan zajęć z USOSweba) nie ma tajnego adresu. Wklej wtedy oryginalny adres iCal z jego źródła.
+Kalendarz, który Google subskrybuje z zewnętrznego adresu (np. plan zajęć z USOSweba), nie ma tajnego adresu. Wklej wtedy oryginalny adres iCal ze źródła.
 
-Google odświeża tajne adresy z kilkuminutowym opóźnieniem. Program pobiera dane co 5 minut i przy otwarciu, jeśli od ostatniego pobrania minęły ponad 2 minuty.
+Google odświeża tajne adresy z kilkuminutowym opóźnieniem. Program pobiera dane co 5 minut, a także przy otwarciu panelu, jeśli od ostatniego pobrania minęły ponad 2 minuty.
 
-### Cudzy kalendarz publiczny (masz tylko link albo kod do wstawienia na stronę)
+### Cudzy kalendarz publiczny
 
-Wklej w polu adresu, co masz: link `https://calendar.google.com/calendar/embed?src=…`, cały kod `<iframe …>`, link z `?cid=…` albo sam identyfikator `…@group.calendar.google.com`.
-Program sam zamieni to na publiczny adres `https://calendar.google.com/calendar/ical/<identyfikator>/public/basic.ics`.
-Jeśli kod iframe zawiera kilka kalendarzy (kilka `src=`), brany jest pierwszy. Pozostałe dodaj osobno, wklejając ich identyfikatory.
-Działa tylko dla kalendarza ustawionego jako publiczny („Udostępnij publicznie”). Jeśli test zwróci HTTP 404, właściciel nie udostępnił go publicznie.
+Jeśli masz tylko link albo kod do wstawienia na stronę, wklej go w pole adresu. Program przyjmie link `https://calendar.google.com/calendar/embed?src=…`, cały kod `<iframe …>`, link z `?cid=…` albo sam identyfikator `…@group.calendar.google.com` i zamieni go na publiczny adres `https://calendar.google.com/calendar/ical/<identyfikator>/public/basic.ics`.
+Gdy kod iframe zawiera kilka kalendarzy (kilka `src=`), program bierze pierwszy. Pozostałe dodaj osobno, wklejając ich identyfikatory.
+To działa tylko z kalendarzem udostępnionym publicznie. HTTP 404 w teście oznacza, że właściciel go nie udostępnił.
 
-## 3. Konto Google (opcjonalnie): kalendarze udostępnione + dodawanie wydarzeń
+## 3. Konto Google (opcjonalnie)
 
-Program nie ma wbudowanego klienta Google. Każdy używa własnego, darmowego projektu w Google Cloud, więc Twoje dane nie przechodzą przez nikogo innego.
-Google Calendar API nie ma opłat, obowiązują tylko limity zapytań (program zużywa ułamek). Projekt nie wymaga karty ani konta rozliczeniowego.
+Konto Google daje dostęp do kalendarzy udostępnionych i pozwala dodawać wydarzenia. Program nie ma wbudowanego klienta Google: łączysz go przez własny, darmowy projekt w Google Cloud, więc Twoje dane nie przechodzą przez nikogo innego.
+Google Calendar API jest bezpłatne i ma tylko limity zapytań, z których program zużywa niewielką część. Projekt nie wymaga karty ani konta rozliczeniowego.
 
-### Jednorazowa konfiguracja w Google Cloud (ok. 10 minut)
+### Konfiguracja w Google Cloud (raz, około 10 minut)
 
-1. Wejdź na https://console.cloud.google.com zalogowany na konto Google, którego kalendarz chcesz widzieć → u góry wybór projektu → **Nowy projekt**, np. „TrayDay”.
-2. **Interfejsy API i usługi → Biblioteka** → wyszukaj **Google Calendar API** → **Włącz**.
-3. **Google Auth Platform** (dawniej „Ekran zgody OAuth”) → **Rozpocznij**:
-   nazwa aplikacji np. „TrayDay”, e-mail pomocy: Twój, odbiorcy: **Zewnętrzni**, e-mail kontaktowy: Twój → Utwórz.
-4. **Odbiorcy (Audience)** → **Opublikuj aplikację** (stan „W produkcji”).
-   Ważne: w stanie „Testowanie” Google unieważnia tokeny po 7 dniach i trzeba by łączyć konto co tydzień.
-   Weryfikacja przez Google nie jest potrzebna do użytku własnego; przy logowaniu pojawi się tylko ostrzeżenie o niezweryfikowanej aplikacji.
-5. (opcjonalnie) **Dostęp do danych** → Dodaj zakresy: `.../auth/calendar.calendarlist.readonly` i `.../auth/calendar.events`.
-6. **Klienci** → **Utwórz klienta** → typ: **Aplikacja komputerowa** → Utwórz → **Pobierz JSON**.
+1. Wejdź na https://console.cloud.google.com, zalogowany na konto, którego kalendarz chcesz widzieć. U góry otwórz wybór projektu i utwórz nowy projekt, np. „TrayDay”.
+2. W „Interfejsy API i usługi”, w Bibliotece, wyszukaj Google Calendar API i kliknij „Włącz”.
+3. Otwórz Google Auth Platform (dawniej „Ekran zgody OAuth”) i kliknij „Rozpocznij”. Wpisz nazwę aplikacji, np. „TrayDay”, swój e-mail pomocy i kontaktowy, a jako odbiorców wybierz „Zewnętrzni”.
+4. W „Odbiorcy” kliknij „Opublikuj aplikację”, żeby miała stan „W produkcji”. W stanie „Testowanie” Google unieważnia tokeny po 7 dniach i konto trzeba by łączyć co tydzień.
+   Do użytku własnego weryfikacja przez Google nie jest potrzebna; przy logowaniu zobaczysz tylko ostrzeżenie o niezweryfikowanej aplikacji.
+5. Opcjonalnie w „Dostęp do danych” dodaj zakresy `.../auth/calendar.calendarlist.readonly` i `.../auth/calendar.events`.
+6. W „Klienci” utwórz klienta typu „Aplikacja komputerowa” i pobierz plik JSON.
 
 ### W programie
 
-1. Ustawienia → zakładka **Konto Google** → **Wczytaj plik klienta OAuth…** → wskaż pobrany `client_secret_….json`.
-   Dane są zapisywane zaszyfrowane; plik .json usuń potem z dysku (Pobrane).
-2. **Połącz konto Google** → zaloguj się w przeglądarce.
-   Ekran „Google nie zweryfikował tej aplikacji” → **Zaawansowane** → **Przejdź do …** (to Twój własny projekt).
-   Zaznacz **oba** uprawnienia.
-3. Zaznacz kalendarze do pokazania. Kalendarze z iCal dla tych samych danych wyłącz albo usuń, żeby nie dublować wydarzeń.
-4. Przycisk **+** w kalendarzu (nad agendą) dodaje wydarzenie w wybranym dniu, do kalendarza z prawem zapisu.
+1. W Ustawieniach, na karcie „Konto Google”, kliknij „Wczytaj plik klienta OAuth…” i wskaż pobrany `client_secret_….json`. Program zapisuje dane zaszyfrowane, więc plik .json możesz potem usunąć z folderu Pobrane.
+2. Kliknij „Połącz konto Google” i zaloguj się w przeglądarce. Na ekranie „Google nie zweryfikował tej aplikacji” wybierz „Zaawansowane” i „Przejdź do …”; to Twój własny projekt. Zaznacz oba uprawnienia.
+3. Zaznacz kalendarze do pokazania. Jeśli te same kalendarze masz też jako adresy iCal, wyłącz je albo usuń, żeby wydarzenia się nie dublowały.
+4. Przycisk + nad agendą dodaje wydarzenie w wybranym dniu do kalendarza, w którym masz prawo zapisu.
 
-### Co program może na koncie Google
+### Do czego program ma dostęp na koncie Google
 
-- Zakresy: **lista kalendarzy (tylko odczyt)** oraz **wydarzenia (odczyt i zapis)** we wszystkich kalendarzach, do których masz dostęp.
-  Bez dostępu do Gmaila, Dysku, kontaktów, ustawień kalendarzy ani ich udostępniania.
-- Token odświeżania jest zapisany tylko zaszyfrowany DPAPI. Kto go ukradnie razem z Twoim kontem Windows, może czytać i zmieniać wydarzenia.
-- **Rozłącz** w ustawieniach unieważnia token w Google. Dostęp można też odebrać na https://myaccount.google.com/connections.
-- Logowanie: przekierowanie tylko na `127.0.0.1` (losowy port), PKCE i sprawdzanie parametru `state`.
-- Konto służbowe lub szkolne (Google Workspace) może nie zadziałać: administrator mógł zablokować niezweryfikowane aplikacje.
-  Wtedy użyj adresów iCal albo poproś o udostępnienie kalendarza na prywatne konto Google.
+- Do listy kalendarzy (tylko odczyt) i do wydarzeń (odczyt i zapis) we wszystkich kalendarzach, do których masz dostęp. Do Gmaila, Dysku, kontaktów, ustawień kalendarzy i ich udostępniania nie ma dostępu.
+- Token odświeżania jest zapisany zaszyfrowany DPAPI. Kto ukradnie go razem z Twoim kontem Windows, może czytać i zmieniać wydarzenia.
+- Przycisk „Rozłącz” w ustawieniach unieważnia token w Google. Dostęp możesz też odebrać na https://myaccount.google.com/connections.
+- Logowanie przekierowuje tylko na `127.0.0.1` (losowy port) i używa PKCE oraz parametru `state`.
+- Konto służbowe lub szkolne (Google Workspace) może nie zadziałać, jeśli administrator zablokował niezweryfikowane aplikacje. Użyj wtedy adresów iCal albo poproś o udostępnienie kalendarza na prywatne konto Google.
 
 ## 4. Bezpieczeństwo i prywatność
 
-- Program nie ma własnego serwera i nie zbiera żadnych danych. Łączy się tylko z adresami kalendarzy, które sam dodasz, i z Google API.
-- Jedyne połączenie, którego nie zlecasz sam: po starcie i raz na dobę zapytanie `api.github.com` o listę wydań TrayDay.
-  Nie wysyła żadnych danych z programu, niczego nie pobiera i da się je wyłączyć (Ustawienia, „Informuj o nowych wersjach”).
-- Tajny adres iCal daje każdemu, kto go zna, odczyt kalendarza. Traktuj go jak hasło.
-- Adresy są zapisane wyłącznie zaszyfrowane DPAPI (klucz konta Windows) w `%APPDATA%\CalendarFlyout\settings.json`. Nie są pokazywane w oknie ani zapisywane w logach.
-- Pobrane pliki .ics są w pamięci podręcznej, również zaszyfrowanej: `%LOCALAPPDATA%\CalendarFlyout\cache`. Dzięki temu program działa bez sieci.
-- Adres wyciekł? W Google przy tajnym adresie kliknij **Resetuj**, wklej nowy w programie.
-- Przycisk „Dołącz” otwiera wyłącznie linki `https://` na znanych hostach spotkań, żeby treść wydarzenia od obcej osoby nie mogła uruchomić dowolnego adresu.
-- Program działa bez uprawnień administratora; autostart to wpis w `HKCU\...\Run`.
-- Szczegóły: [polityka prywatności](docs/privacy.html).
+- Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API, jeśli połączysz konto, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie nie zawiera danych z programu i można je wyłączyć w Ustawieniach („Informuj o nowych wersjach”).
+- Tajny adres iCal daje odczyt kalendarza każdemu, kto go zna, więc traktuj go jak hasło. Program zapisuje adresy tylko zaszyfrowane DPAPI (kluczem konta Windows) w `%APPDATA%\CalendarFlyout\settings.json`, nie pokazuje ich w oknie i nie zapisuje w logach.
+- Pobrane pliki .ics leżą w zaszyfrowanej pamięci podręcznej w `%LOCALAPPDATA%\CalendarFlyout\cache`, dzięki czemu program pokazuje wydarzenia także bez sieci.
+- Jeśli adres wyciekł, kliknij w Google „Resetuj” przy tajnym adresie i wklej nowy w programie.
+- „Dołącz” otwiera tylko linki `https://` na znanych serwisach spotkań, więc wydarzenie od obcej osoby nie uruchomi dowolnego adresu.
+- Program działa bez uprawnień administratora. Autostart to wpis w `HKCU\...\Run`.
+- Więcej w [polityce prywatności](docs/privacy.html).
 
 ## 5. Pliki
 
 | Ścieżka | Zawartość |
 |---|---|
-| `src/CalendarFlyout/Core` | parser iCal (RRULE, EXDATE, strefy czasowe), źródła, OAuth i klient Google, sprawdzanie wersji – bez zależności od Windows |
+| `src/CalendarFlyout/Core` | parser iCal (RRULE, EXDATE, strefy czasowe), źródła, OAuth, klient Google i sprawdzanie wersji; bez zależności od Windows |
 | `src/CalendarFlyout/Win` | DPAPI, ustawienia, autostart, ikona w zasobniku, skrót klawiszowy |
-| `src/CalendarFlyout/UI` | okno kalendarza, ustawień i dodawania wydarzenia (WPF) |
+| `src/CalendarFlyout/UI` | panel kalendarza, ustawienia i okno nowego wydarzenia (WPF, motyw Fluent) |
 | `installer/CalendarFlyout.iss` | skrypt instalatora (Inno Setup 6) |
-| `tests/CoreTests` | testy parsera: `dotnet run --project tests\CoreTests` |
-| `tests/GoogleTests` | testy OAuth i Google API na atrapie serwera: `dotnet run --project tests\GoogleTests` |
-| `docs` | strona programu i polityka prywatności (np. dla GitHub Pages) |
-| `.github/workflows` | `ci` (budowa i testy przy każdym pushu) i `wydanie` (instalator, tag, wydanie) |
+| `tests/CoreTests` | testy parsera, wersji i źródeł |
+| `tests/GoogleTests` | testy OAuth i Google API na atrapie serwera |
+| `docs` | strona programu i polityka prywatności |
+| `.github/workflows` | `ci` buduje i testuje przy każdym pushu, `wydanie` buduje instalator i publikuje wydanie |
 | `CHANGELOG.md`, `TESTY-RECZNE.md` | opis wydań i lista kontrolna przed wydaniem |
 | `%LOCALAPPDATA%\CalendarFlyout\error.log` | log błędów |
 
 ## 6. Budowa ze źródeł
 
-1. Jeśli nie masz .NET 8 SDK: `winget install Microsoft.DotNet.SDK.8` (potem zamknij i otwórz terminal ponownie).
-2. W folderze projektu uruchom `build.cmd`.
-3. Gotowy plik: `dist\CalendarFlyout.exe` (wymaga .NET 8 Desktop Runtime).
+1. Zainstaluj .NET 10 SDK: `winget install Microsoft.DotNet.SDK.10`, potem otwórz nowy terminal.
+2. W folderze projektu uruchom `build.cmd`. Gotowy plik to `dist\CalendarFlyout.exe`; wymaga .NET 10 Desktop Runtime.
 
-Opcja `build.cmd selfcontained` daje około 70 MB plik .exe, który działa bez zainstalowanego .NET.
-Projekt nie ma żadnych zależności NuGet.
+`build.cmd selfcontained` buduje plik .exe z .NET w środku (około 70 MB). Projekt nie ma zależności NuGet.
 
 ### Instalator
 
-1. Jednorazowo: `winget install JRSoftware.InnoSetup --scope user`.
-2. Uruchom `installer.cmd` → `dist\TrayDay-Setup-<wersja>.exe` (ok. 47 MB, .NET jest w środku).
+1. Raz: `winget install JRSoftware.InnoSetup --scope user`.
+2. Uruchom `installer.cmd`. Instalator powstaje w `dist\TrayDay-Setup-<wersja>.exe` i ma około 50 MB.
 
-Numer wersji jest tylko w jednym miejscu: `<Version>` w `src/CalendarFlyout/CalendarFlyout.csproj`. Czytają go instalator, workflow wydania i sam program.
+Numer wersji jest w jednym miejscu, w `<Version>` w `src/CalendarFlyout/CalendarFlyout.csproj`. Czytają go instalator, workflow wydania i sam program.
 
 ### Wydanie
 
-1. Podnieś `<Version>` w `.csproj` i dopisz sekcję `## <wersja> - <data>` na górze [CHANGELOG.md](CHANGELOG.md); wypchnij na `main`.
-2. Poczekaj, aż przejdzie workflow **ci**.
-3. GitHub → **Actions → wydanie → Run workflow** (z gałęzi `main`). Workflow buduje instalator na czystej maszynie,
-   tworzy tag `v<wersja>`, wydanie z opisem z CHANGELOG, plik `SHA256SUMS` i atestację pochodzenia.
-4. Przed wydaniem przejdź [TESTY-RECZNE.md](TESTY-RECZNE.md) na zbudowanym instalatorze (jest też w artefaktach przebiegu workflow).
+1. Podnieś `<Version>` w `.csproj`, dopisz na górze [CHANGELOG.md](CHANGELOG.md) sekcję `## <wersja> - <data>` i wypchnij zmiany na `main`.
+2. Poczekaj, aż przejdzie workflow `ci`.
+3. Na GitHubie otwórz Actions, wybierz workflow `wydanie` i kliknij „Run workflow” na gałęzi `main`. Workflow zbuduje instalator na czystej maszynie i utworzy tag `v<wersja>` oraz wydanie z opisem z CHANGELOG, plikiem `SHA256SUMS` i atestacją pochodzenia.
+4. Przed wydaniem przejdź [TESTY-RECZNE.md](TESTY-RECZNE.md) na instalatorze z artefaktów przebiegu workflow.
 
 ### Praca nad kodem
 
@@ -164,7 +155,7 @@ dotnet run --project tests\CoreTests     # parser iCal, RRULE, złośliwe .ics, 
 dotnet run --project tests\GoogleTests   # OAuth i Google API na atrapie serwera
 ```
 
-Testy liczą czas lokalny w strefie Europe/Warsaw (CI przestawia na nią maszynę).
+Testy liczą czas lokalny w strefie Europe/Warsaw, dlatego CI przestawia na nią maszynę.
 
 ## Licencja
 

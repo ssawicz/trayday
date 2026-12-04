@@ -2,18 +2,20 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <!-- WPF + WinForms w jednym projekcie: bez implicit usings, żeby nie było konfliktów nazw -->
     <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Application.ThemeMode (motyw Fluent z Windows 11) jest w .NET 10 oznaczony jako eksperymentalny -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <Nullable>enable</Nullable>
     <AssemblyName>CalendarFlyout</AssemblyName>
     <RootNamespace>CalendarFlyout</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- jedyne miejsce z numerem wersji: czytają go installer.cmd, workflow wydania i program (sprawdzanie aktualizacji) -->
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>TrayDay</Product>
     <AssemblyTitle>TrayDay</AssemblyTitle>
     <SatelliteResourceLanguages>pl;en</SatelliteResourceLanguages>
