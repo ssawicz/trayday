@@ -117,5 +117,11 @@ namespace CalendarFlyout.Core
         public int AgendaDays { get; set; } = 7;
         /// <summary>Po starcie i potem raz na dobę pytaj GitHuba, czy jest nowsza wersja (tylko powiadomienie, bez pobierania).</summary>
         public bool CheckUpdates { get; set; } = true;
+        /// <summary>Powiadomienia Windows o zbliżających się wydarzeniach.</summary>
+        public ReminderSettings Reminders { get; set; } = new();
+        /// <summary>Klucze już pokazanych przypomnień (żeby nie powtarzać ich po ponownym uruchomieniu).</summary>
+        public List<string> ShownReminders { get; set; } = new();
+        /// <summary>Od kiedy przypomnienia są włączone: starsze terminy nie są nadrabiane (bez lawiny po aktualizacji).</summary>
+        public DateTime? RemindersSince { get; set; }
     }
 }

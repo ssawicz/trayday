@@ -4,11 +4,15 @@ Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dl
 
 ## 1.3.0 - 2026-12-04
 
-Kalendarze Outlooka i spotkania z Teams po zalogowaniu kontem Microsoft, a do tego poprawiony wygląd instalatora.
+Przypomnienia o wydarzeniach, nowe okno ustawień, menu ikony w stylu Windows 11 oraz kalendarze Outlooka i spotkania z Teams po zalogowaniu kontem Microsoft.
 
-Połączenie z Microsoftem jest sprawdzone testami na atrapie serwerów Microsoftu, ale jeszcze nie z prawdziwym kontem. Lista rzeczy do przejścia ręcznie jest w `TESTY-RECZNE.md`.
+Połączenie z Microsoftem jest sprawdzone testami na atrapie serwerów Microsoftu, ale jeszcze nie z prawdziwym kontem. Zasady przypomnień mają testy automatyczne, a samych powiadomień, nowego okna ustawień i menu nikt jeszcze nie przeklikał w działającym programie. Lista rzeczy do przejścia ręcznie jest w `TESTY-RECZNE.md`.
 
 ### Zmiany
+
+- Powiadomienia Windows o wydarzeniach: 7 dni przed i 24 godziny przed, tylko w godzinach pracy (domyślnie 7:30–15:30, poniedziałek–piątek). Przypomnienie spoza tych godzin przychodzi wcześniej, w ostatniej minucie pracy przed terminem. Kliknięcie otwiera kalendarz na dniu wydarzenia. Godziny i rodzaje przypomnień ustawia się na stronie „Powiadomienia”. Po aktualizacji program nie nadrabia terminów sprzed jej zainstalowania.
+- Nowe okno ustawień w układzie Ustawień Windows 11: nawigacja po lewej (Ogólne, Powiadomienia, Konto Google, Konto Microsoft, Adresy iCal, O programie) i karty z opisem przy każdej opcji. „O programie” jest teraz stroną ustawień z wersją, przyciskiem „Sprawdź teraz” i linkami, zamiast okienka z komunikatem.
+- Menu ikony w zasobniku (prawy przycisk) ma wygląd menu Windows 11, z ikonami, w motywie jasnym i ciemnym. Wcześniej było to stare menu WinForms.
 
 - Nowa karta „Konto Microsoft” w Ustawieniach. Po zalogowaniu kontem Outlook.com, Microsoft 365, służbowym albo szkolnym panel pokazuje wydarzenia z wybranych kalendarzy Outlooka, a spotkania z Teams mają przycisk „Dołącz”. Program ma dostęp tylko do odczytu (`Calendars.Read`).
 - Do połączenia potrzebny jest identyfikator aplikacji zarejestrowanej w Microsoft Entra. Rejestrację opisuje README; robi się ją raz.

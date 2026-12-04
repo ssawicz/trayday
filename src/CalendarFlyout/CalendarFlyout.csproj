@@ -24,6 +24,11 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- ikona także jako zasób WPF (nagłówek okna ustawień, „O programie”) -->
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
   <!-- brak zależności NuGet: parser iCal, DPAPI i ikona są w kodzie -->
 
 </Project>

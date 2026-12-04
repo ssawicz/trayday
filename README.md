@@ -19,6 +19,10 @@ Wydarzenia przychodzą z trzech źródeł:
 - z konta Google przez Google Calendar API, co daje dostęp do kalendarzy udostępnionych i pozwala dodawać wydarzenia z panelu;
 - z konta Microsoft przez Microsoft Graph: kalendarze Outlooka ze spotkaniami Teams (tylko odczyt).
 
+O wydarzeniach przypominają powiadomienia Windows, 7 dni i 24 godziny przed, tylko w godzinach pracy.
+
+<img src="docs/img/ustawienia-powiadomienia.png" alt="Okno ustawień TrayDay, strona Powiadomienia: 7 dni i 24 godziny przed, godziny pracy 7:30–15:30, tylko dni robocze" width="620">
+
 > English: a calendar flyout above the Windows 11 taskbar clock with a month grid, a 7-day agenda, calendar colors and a "Join" button for online meetings.
 > It reads iCal (.ics) feeds and, optionally, Google Calendar and Outlook/Microsoft 365 (including Teams meetings) after you sign in. The interface is in Polish.
 > The installer is on the [Releases](../../releases) page. It needs Windows 10 1809 or later, x64, and no administrator rights.
@@ -52,7 +56,7 @@ gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday
 ### Aktualizacje
 
 Po starcie i potem raz na dobę program sprawdza, czy jest nowsza wersja. Jeśli jest, pokazuje dymek, a w menu ikony pojawia się pozycja „Pobierz wersję …”, która otwiera stronę wydania.
-Nową wersję instalujesz jej instalatorem, a ustawienia zostają. Powiadomienia wyłączysz w Ustawieniach programu.
+Nową wersję instalujesz jej instalatorem, a ustawienia zostają. Sprawdzanie wyłączysz w Ustawieniach programu na stronie „Ogólne”, a ręcznie sprawdzisz na stronie „O programie”.
 
 ## 2. Adresy iCal z Google
 
@@ -60,7 +64,7 @@ Dla każdego kalendarza, który chcesz widzieć:
 
 1. Na calendar.google.com otwórz Ustawienia (ikona koła zębatego) i po lewej kliknij kalendarz.
 2. W sekcji „Integracja kalendarza” skopiuj „Tajny adres w formacie iCal”.
-3. W programie otwórz Ustawienia, kliknij „Nowy”, wpisz nazwę, wybierz kolor i wklej adres. Kliknij „Testuj”, a potem „Zapisz”.
+3. W programie otwórz Ustawienia, przejdź na stronę „Adresy iCal”, kliknij „Nowy”, wpisz nazwę, wybierz kolor i wklej adres. Kliknij „Testuj”, a potem „Zapisz”.
 
 Kalendarz, który Google subskrybuje z zewnętrznego adresu (np. plan zajęć z USOSweba), nie ma tajnego adresu. Wklej wtedy oryginalny adres iCal ze źródła.
 
@@ -89,7 +93,7 @@ Google Calendar API jest bezpłatne i ma tylko limity zapytań, z których progr
 
 ### W programie
 
-1. W Ustawieniach, na karcie „Konto Google”, kliknij „Wczytaj plik klienta OAuth…” i wskaż pobrany `client_secret_….json`. Program zapisuje dane zaszyfrowane, więc plik .json możesz potem usunąć z folderu Pobrane.
+1. W Ustawieniach, na stronie „Konto Google”, kliknij „Wczytaj plik klienta OAuth…” i wskaż pobrany `client_secret_….json`. Program zapisuje dane zaszyfrowane, więc plik .json możesz potem usunąć z folderu Pobrane.
 2. Kliknij „Połącz konto Google” i zaloguj się w przeglądarce. Na ekranie „Google nie zweryfikował tej aplikacji” wybierz „Zaawansowane” i „Przejdź do …”; to Twój własny projekt. Zaznacz oba uprawnienia.
 3. Zaznacz kalendarze do pokazania. Jeśli te same kalendarze masz też jako adresy iCal, wyłącz je albo usuń, żeby wydarzenia się nie dublowały.
 4. Przycisk + nad agendą dodaje wydarzenie w wybranym dniu do kalendarza, w którym masz prawo zapisu.
@@ -108,7 +112,7 @@ Po połączeniu konta Microsoft (Outlook.com, Microsoft 365, konto służbowe al
 
 ### W programie
 
-1. W Ustawieniach, na karcie „Konto Microsoft”, wklej identyfikator aplikacji (klienta), jeśli pole jest puste (opis niżej).
+1. W Ustawieniach, na stronie „Konto Microsoft”, wklej identyfikator aplikacji (klienta), jeśli pole jest puste (opis niżej).
 2. Kliknij „Połącz konto Microsoft” i zaloguj się w przeglądarce. Zatwierdź dostęp do kalendarzy.
 3. Zaznacz kalendarze do pokazania. Na początku włączony jest tylko kalendarz domyślny.
 
@@ -128,9 +132,17 @@ Aplikacja desktopowa Microsoft nie ma sekretu, tylko publiczny identyfikator. Wy
 
 Adres `http://localhost` musi być na platformie aplikacji mobilnych i klasycznych. Na platformie „Sieć Web” Microsoft zażąda sekretu klienta (błąd AADSTS7000218).
 
+## 3b. Powiadomienia o wydarzeniach
+
+TrayDay przypomina o wydarzeniach z włączonych kalendarzy zwykłymi powiadomieniami Windows: 7 dni przed i 24 godziny przed. Kliknięcie powiadomienia otwiera kalendarz na dniu wydarzenia. Gdy kilka przypomnień przypada naraz, przychodzi jedno powiadomienie z listą.
+
+Powiadomienia pojawiają się tylko w godzinach pracy, domyślnie od 7:30 do 15:30 od poniedziałku do piątku. Przypomnienie, które wypadłoby poza tymi godzinami, przychodzi wcześniej: w ostatniej minucie pracy przed terminem. Spotkanie we wtorek o 18:00 dostanie przypomnienie w poniedziałek o 15:29, a spotkanie w poniedziałek o 8:00 w piątek o 15:29. Wydarzenie całodniowe liczy się od początku godzin pracy, więc przypomnienie 24 godziny przed wydarzeniem w środę przyjdzie we wtorek o 7:30.
+
+Jeśli komputer był wyłączony, zaległe przypomnienie pokaże się w najbliższych godzinach pracy, o ile wydarzenie jeszcze się nie zaczęło. Każde przypomnienie pokazuje się raz, także po ponownym uruchomieniu programu. Godziny, dni i rodzaje przypomnień zmienisz w Ustawieniach na stronie „Powiadomienia”. W trybie „Nie przeszkadzać” Windows chowa powiadomienia do centrum powiadomień.
+
 ## 4. Bezpieczeństwo i prywatność
 
-- Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API i Microsoft Graph, jeśli połączysz konta, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie nie zawiera danych z programu i można je wyłączyć w Ustawieniach („Informuj o nowych wersjach”).
+- Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API i Microsoft Graph, jeśli połączysz konta, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie nie zawiera danych z programu i można je wyłączyć w Ustawieniach na stronie „Ogólne” („Informuj o nowych wersjach”).
 - Tajny adres iCal daje odczyt kalendarza każdemu, kto go zna, więc traktuj go jak hasło. Program zapisuje adresy tylko zaszyfrowane DPAPI (kluczem konta Windows) w `%APPDATA%\CalendarFlyout\settings.json`, nie pokazuje ich w oknie i nie zapisuje w logach.
 - Pobrane pliki .ics leżą w zaszyfrowanej pamięci podręcznej w `%LOCALAPPDATA%\CalendarFlyout\cache`, dzięki czemu program pokazuje wydarzenia także bez sieci.
 - Jeśli adres wyciekł, kliknij w Google „Resetuj” przy tajnym adresie i wklej nowy w programie.
@@ -144,7 +156,7 @@ Adres `http://localhost` musi być na platformie aplikacji mobilnych i klasyczny
 |---|---|
 | `src/CalendarFlyout/Core` | parser iCal (RRULE, EXDATE, strefy czasowe), źródła, OAuth, klienci Google i Microsoft Graph, sprawdzanie wersji; bez zależności od Windows |
 | `src/CalendarFlyout/Win` | DPAPI, ustawienia, autostart, ikona w zasobniku, skrót klawiszowy |
-| `src/CalendarFlyout/UI` | panel kalendarza, ustawienia i okno nowego wydarzenia (WPF, motyw Fluent) |
+| `src/CalendarFlyout/UI` | panel kalendarza, okno ustawień (z „O programie”) i okno nowego wydarzenia (WPF, motyw Fluent) |
 | `installer/CalendarFlyout.iss` | skrypt instalatora (Inno Setup 6) |
 | `tests/CoreTests` | testy parsera, wersji i źródeł |
 | `tests/GoogleTests` | testy OAuth i Google API na atrapie serwera |

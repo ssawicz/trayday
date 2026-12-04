@@ -49,6 +49,23 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Przycisk „+” dodaje wydarzenie do wybranego kalendarza; widać je w Kalendarzu Google.
 - [ ] „Rozłącz” unieważnia dostęp (znika z myaccount.google.com/connections).
 
+## Powiadomienia
+
+- [ ] „Pokaż przykład” na stronie „Powiadomienia” pokazuje powiadomienie Windows o najbliższym wydarzeniu; kliknięcie otwiera kalendarz na jego dniu.
+- [ ] Wydarzenie testowe jutro o tej samej godzinie (w godzinach pracy): w ciągu minuty przychodzi przypomnienie „Jutro o …”, i tylko raz, także po ponownym uruchomieniu programu.
+- [ ] Wydarzenie jutro o 18:00: przypomnienie przychodzi dziś o 15:29, nie wieczorem.
+- [ ] Poza godzinami pracy i w weekend nic się nie pojawia; zaległe przypomnienie przychodzi o 7:30 następnego dnia roboczego, jeśli wydarzenie jeszcze się nie zaczęło.
+- [ ] Kilka przypomnień naraz daje jedno powiadomienie z listą.
+- [ ] Zmiana godzin pracy na stronie „Powiadomienia” działa od razu, bez ponownego uruchomienia.
+- [ ] W trybie „Nie przeszkadzać” powiadomienie trafia do centrum powiadomień.
+
+## Ustawienia i menu
+
+- [ ] Prawy przycisk na ikonie: menu w stylu Windows 11 przy kursorze, zamyka się po kliknięciu obok i klawiszem Esc. Każda pozycja działa.
+- [ ] Okno ustawień: nawigacja po lewej przełącza strony; „O programie” z menu ikony otwiera od razu tę stronę; Esc zamyka okno.
+- [ ] „Sprawdź teraz” na stronie „O programie” pokazuje, że wersja jest najnowsza, albo otwiera stronę wydania.
+- [ ] Wszystkie strony w motywie jasnym i ciemnym oraz przy skali 100% i 150%: nic nie jest ucięte, tekst się zawija.
+
 ## Konto Microsoft
 
 - [ ] Konto prywatne (Outlook.com): „Połącz konto Microsoft”, logowanie w przeglądarce, zgoda na odczyt kalendarzy; w ustawieniach pojawia się nazwa konta i lista kalendarzy z kreskami kolorów, włączony jest kalendarz domyślny.

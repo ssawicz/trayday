@@ -1,130 +1,401 @@
 <Window x:Class="CalendarFlyout.UI.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Ustawienia TrayDay" Width="640" Height="680" MinWidth="560" MinHeight="580"
+        Title="Ustawienia TrayDay" Width="920" Height="680" MinWidth="760" MinHeight="520"
         WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13">
-    <!-- Kontrolki, tło i kolory z motywu Fluent (App.xaml: ThemeMode="System"). Tu tylko układ na siatce 4 px. -->
-    <Grid Margin="24,16,24,20">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
+    <!--
+        Układ jak Ustawienia Windows 11: nawigacja po lewej, po prawej tytuł strony i karty.
+        Karta: opis po lewej (tytuł + jedno zdanie), kontrolka po prawej. Odstępy na siatce 4 px,
+        kolory i kontrolki z motywu Fluent (App.xaml: ThemeMode="System").
+    -->
+    <Window.Resources>
+        <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-        <TabControl>
-            <!-- Konto Google -->
-            <TabItem Header="Konto Google">
-                <Grid Margin="0,16,0,0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+        <Style x:Key="RowTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style x:Key="RowDesc" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,24,0,8" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style x:Key="RowIcon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Margin" Value="0,0,16,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+        </Style>
+        <Style x:Key="CardDivider" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Margin" Value="-16,12" />
+            <Setter Property="Background" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        </Style>
+        <!-- klawisz skrótu (Win, Shift, K) -->
+        <Style x:Key="Keycap" TargetType="Border">
+            <Setter Property="MinWidth" Value="28" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="BorderThickness" Value="1,1,1,2" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+        </Style>
+        <!-- pozycja nawigacji jak w Ustawieniach Windows 11: delikatne podświetlenie i pionowa kreska akcentu -->
+        <Style x:Key="NavItem" TargetType="ListBoxItem">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="Padding" Value="16,0,12,0" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid>
+                            <Border x:Name="Bg" CornerRadius="4" Background="Transparent" BorderThickness="2" BorderBrush="Transparent" />
+                            <Border x:Name="Pill" Width="3" Height="16" CornerRadius="2" HorizontalAlignment="Left"
+                                    Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Pill" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="NavGlyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </Window.Resources>
 
-                    <StackPanel>
-                        <TextBlock x:Name="GoogleStatus" FontSize="16" FontWeight="Medium" />
-                        <TextBlock x:Name="GoogleHint" Style="{StaticResource Hint}" />
-                    </StackPanel>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="272" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-                    <WrapPanel Grid.Row="1" Margin="0,12,0,0">
-                        <Button x:Name="GoogleImportButton" Content="Wczytaj plik klienta OAuth…" Click="GoogleImport_Click" Margin="0,0,8,8" />
-                        <Button x:Name="GoogleConnectButton" Content="Połącz konto Google" Click="GoogleConnect_Click" Margin="0,0,8,8" />
-                        <Button x:Name="GoogleSyncButton" Content="Odśwież listę" Click="GoogleSync_Click" Margin="0,0,8,8" />
-                        <Button x:Name="GoogleDisconnectButton" Content="Rozłącz" Click="GoogleDisconnect_Click" Margin="0,0,8,8" />
-                    </WrapPanel>
-
-                    <ListBox x:Name="GoogleList" Grid.Row="2" Margin="0,4,0,0" />
-
-                    <TextBlock x:Name="GoogleMessage" Grid.Row="3" Margin="0,8,0,0" TextWrapping="Wrap" />
-                </Grid>
-            </TabItem>
-
-            <!-- Konto Microsoft (Outlook, Teams): tylko odczyt przez Microsoft Graph -->
-            <TabItem Header="Konto Microsoft">
-                <Grid Margin="0,16,0,0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <StackPanel>
-                        <TextBlock x:Name="MsStatus" FontSize="16" FontWeight="Medium" />
-                        <TextBlock x:Name="MsHint" Style="{StaticResource Hint}" />
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="1">
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="Identyfikator aplikacji (klienta) z Microsoft Entra" />
-                        <TextBox x:Name="MsClientIdBox" FontFamily="Cascadia Mono, Consolas" />
-                        <TextBlock x:Name="MsClientIdHint" Style="{StaticResource Hint}" />
-                    </StackPanel>
-
-                    <WrapPanel Grid.Row="2" Margin="0,12,0,0">
-                        <Button x:Name="MsConnectButton" Content="Połącz konto Microsoft" Click="MsConnect_Click" Margin="0,0,8,8"
-                                Style="{DynamicResource AccentButtonStyle}" />
-                        <Button x:Name="MsSyncButton" Content="Odśwież listę" Click="MsSync_Click" Margin="0,0,8,8" />
-                        <Button x:Name="MsDisconnectButton" Content="Rozłącz" Click="MsDisconnect_Click" Margin="0,0,8,8" />
-                    </WrapPanel>
-
-                    <ListBox x:Name="MsList" Grid.Row="3" Margin="0,4,0,0" />
-
-                    <TextBlock x:Name="MsMessage" Grid.Row="4" Margin="0,8,0,0" TextWrapping="Wrap" />
-                </Grid>
-            </TabItem>
-
-            <!-- Adresy iCal -->
-            <TabItem Header="Adresy iCal">
-                <Grid Margin="0,16,0,0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" MinHeight="96" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <ListBox x:Name="CalList" SelectionChanged="CalList_SelectionChanged" />
-
-                    <StackPanel Grid.Row="1" Margin="0,4,0,0">
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="Nazwa" />
-                        <TextBox x:Name="NameBox" />
-
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="Kolor" />
-                        <StackPanel Orientation="Horizontal">
-                            <WrapPanel x:Name="ColorPanel" VerticalAlignment="Center" />
-                            <TextBox x:Name="ColorBox" Width="96" Margin="8,0,0,0" VerticalAlignment="Center" TextChanged="ColorBox_TextChanged" />
-                            <Border x:Name="ColorPreview" Width="4" Height="24" CornerRadius="2" Margin="12,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
-
-                        <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
-                                   Text="Adres iCal, link do kalendarza Google, kod &lt;iframe&gt; albo identyfikator kalendarza" />
-                        <PasswordBox x:Name="UrlBox" />
-                        <TextBlock x:Name="UrlHint" Style="{StaticResource Hint}" />
-
-                        <CheckBox x:Name="EnabledBox" Content="Pokazuj ten kalendarz" Margin="0,12,0,0" IsChecked="True" />
-
-                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                            <Button Content="Zapisz" Click="Save_Click" Style="{DynamicResource AccentButtonStyle}" Margin="0,0,8,0" />
-                            <Button Content="Testuj" Click="Test_Click" Margin="0,0,8,0" />
-                            <Button Content="Nowy" Click="New_Click" Margin="0,0,8,0" />
-                            <Button Content="Usuń" Click="Delete_Click" />
-                        </StackPanel>
-                        <TextBlock x:Name="StatusText" Margin="0,8,0,0" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Grid>
-            </TabItem>
-        </TabControl>
-
-        <!-- ustawienia całego programu -->
-        <DockPanel Grid.Row="1" LastChildFill="False" Margin="0,16,0,0">
-            <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
-                <CheckBox x:Name="AutoStartBox" Content="Uruchamiaj razem z Windows"
-                          Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
-                <CheckBox x:Name="UpdatesBox" Content="Informuj o nowych wersjach" Margin="0,4,0,0"
-                          ToolTip="Po starcie i raz na dobę program pobiera z GitHuba listę wydań. Niczego nie wysyła i niczego sam nie instaluje."
-                          Checked="Updates_Changed" Unchecked="Updates_Changed" />
+        <!-- nawigacja -->
+        <DockPanel Margin="16,16,8,16">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,16">
+                <Image Source="pack://application:,,,/CalendarFlyout;component/app.ico" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" />
+                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="TrayDay" FontSize="14" FontWeight="SemiBold" />
+                    <TextBlock x:Name="NavVersion" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
             </StackPanel>
-            <Button DockPanel.Dock="Right" Content="Zamknij" Click="Close_Click" IsCancel="True" VerticalAlignment="Bottom" />
+            <ListBox x:Name="Nav" SelectionChanged="Nav_SelectionChanged" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource NavItem}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBoxItem Tag="General">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavGlyph}" Text="&#xE713;" /><TextBlock Text="Ogólne" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Tag="Notifications">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavGlyph}" Text="&#xEA8F;" /><TextBlock Text="Powiadomienia" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Tag="Google">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavGlyph}" Text="&#xE787;" /><TextBlock Text="Konto Google" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Tag="Microsoft">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavGlyph}" Text="&#xE715;" /><TextBlock Text="Konto Microsoft" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Tag="Ical">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavGlyph}" Text="&#xE71B;" /><TextBlock Text="Adresy iCal" /></StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Tag="About">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavGlyph}" Text="&#xE946;" /><TextBlock Text="O programie" /></StackPanel>
+                </ListBoxItem>
+            </ListBox>
         </DockPanel>
+
+        <!-- strona -->
+        <Grid Grid.Column="1" Margin="24,16,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="PageTitle" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,16" />
+
+            <ScrollViewer x:Name="PageScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid Margin="0,0,32,24" MaxWidth="1000" HorizontalAlignment="Stretch">
+
+                    <!-- ===== Ogólne ===== -->
+                    <StackPanel x:Name="PageGeneral">
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
+                                <CheckBox x:Name="AutoStartBox" DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="0" Margin="16,0,0,0"
+                                          Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" AutomationProperties.Name="Uruchamiaj razem z Windows" />
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE7E8;" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="Uruchamiaj razem z Windows" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="Po zalogowaniu TrayDay czeka w zasobniku z dzisiejszą datą na ikonie." />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                                    <Border Style="{StaticResource Keycap}"><TextBlock Text="Win" FontSize="12" HorizontalAlignment="Center" /></Border>
+                                    <Border Style="{StaticResource Keycap}"><TextBlock Text="Shift" FontSize="12" HorizontalAlignment="Center" /></Border>
+                                    <Border Style="{StaticResource Keycap}"><TextBlock Text="K" FontSize="12" HorizontalAlignment="Center" /></Border>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE765;" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="Skrót klawiszowy" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="Otwiera i zamyka panel kalendarza z każdego miejsca." />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
+                                <CheckBox x:Name="UpdatesBox" DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="0" Margin="16,0,0,0"
+                                          Checked="Updates_Changed" Unchecked="Updates_Changed" AutomationProperties.Name="Informuj o nowych wersjach" />
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE895;" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="Informuj o nowych wersjach" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="Po starcie i raz na dobę TrayDay pobiera z GitHuba listę wydań. Niczego nie wysyła i niczego sam nie instaluje." />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===== Powiadomienia ===== -->
+                    <StackPanel x:Name="PageNotifications" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
+                                <CheckBox x:Name="NotifyEnabledBox" DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="0" Margin="16,0,0,0"
+                                          Checked="Notify_Changed" Unchecked="Notify_Changed" AutomationProperties.Name="Powiadomienia o wydarzeniach" />
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xEA8F;" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="Powiadomienia o wydarzeniach" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="Windows pokaże przypomnienie o wydarzeniu z każdego włączonego kalendarza. Kliknięcie otwiera kalendarz na dniu wydarzenia." />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <StackPanel x:Name="NotifyDetails">
+                            <TextBlock Style="{StaticResource Section}" Text="Kiedy przypominać" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <CheckBox x:Name="NotifyWeekBox" DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="0" Margin="16,0,0,0"
+                                                  Checked="Notify_Changed" Unchecked="Notify_Changed" AutomationProperties.Name="7 dni przed" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource RowTitle}" Text="7 dni przed" />
+                                            <TextBlock Style="{StaticResource RowDesc}" Text="Żeby zdążyć się przygotować." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Border Style="{StaticResource CardDivider}" />
+                                    <DockPanel>
+                                        <CheckBox x:Name="NotifyDayBox" DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="0" Margin="16,0,0,0"
+                                                  Checked="Notify_Changed" Unchecked="Notify_Changed" AutomationProperties.Name="24 godziny przed" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource RowTitle}" Text="24 godziny przed" />
+                                            <TextBlock Style="{StaticResource RowDesc}" Text="Wydarzenie całodniowe liczy się od początku godzin pracy." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Style="{StaticResource Section}" Text="Godziny pracy" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                                            <ComboBox x:Name="WorkStartBox" Width="96" SelectionChanged="WorkHours_Changed" AutomationProperties.Name="Początek godzin pracy" />
+                                            <TextBlock Text="–" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <ComboBox x:Name="WorkEndBox" Width="96" SelectionChanged="WorkHours_Changed" AutomationProperties.Name="Koniec godzin pracy" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource RowTitle}" Text="Pokazuj powiadomienia w godzinach" />
+                                            <TextBlock Style="{StaticResource RowDesc}" Text="Poza nimi TrayDay nic nie pokazuje." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Border Style="{StaticResource CardDivider}" />
+                                    <DockPanel>
+                                        <CheckBox x:Name="WorkdaysOnlyBox" DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="0" Margin="16,0,0,0"
+                                                  Checked="Notify_Changed" Unchecked="Notify_Changed" AutomationProperties.Name="Tylko w dni robocze" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource RowTitle}" Text="Tylko w dni robocze" />
+                                            <TextBlock Style="{StaticResource RowDesc}" Text="Od poniedziałku do piątku." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="WorkHoursHint" Style="{StaticResource Hint}" Margin="0,4,0,0" />
+
+                            <TextBlock Style="{StaticResource Section}" Text="Podgląd" />
+                            <Border Style="{StaticResource Card}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Pokaż przykład" Click="NotifyTest_Click" VerticalAlignment="Center" Margin="16,0,0,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource RowTitle}" Text="Przykładowe przypomnienie" />
+                                        <TextBlock Style="{StaticResource RowDesc}" Text="O najbliższym wydarzeniu z kalendarza. W trybie „Nie przeszkadzać” Windows chowa je w centrum powiadomień." />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- ===== Konto Google ===== -->
+                    <StackPanel x:Name="PageGoogle" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock x:Name="GoogleStatus" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="GoogleHint" Style="{StaticResource RowDesc}" />
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Button x:Name="GoogleImportButton" Content="Wczytaj plik klienta OAuth…" Click="GoogleImport_Click" Margin="0,0,8,0" />
+                                    <Button x:Name="GoogleConnectButton" Content="Połącz konto Google" Click="GoogleConnect_Click" Margin="0,0,8,0"
+                                            Style="{DynamicResource AccentButtonStyle}" />
+                                    <Button x:Name="GoogleSyncButton" Content="Odśwież listę" Click="GoogleSync_Click" Margin="0,0,8,0" />
+                                    <Button x:Name="GoogleDisconnectButton" Content="Rozłącz" Click="GoogleDisconnect_Click" />
+                                </WrapPanel>
+                                <TextBlock x:Name="GoogleMessage" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource Section}" Text="Kalendarze" />
+                        <Border Style="{StaticResource Card}" Padding="4">
+                            <ListBox x:Name="GoogleList" MinHeight="48" MaxHeight="320" Background="Transparent" BorderThickness="0" />
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===== Konto Microsoft ===== -->
+                    <StackPanel x:Name="PageMicrosoft" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock x:Name="MsStatus" Style="{StaticResource RowTitle}" />
+                                <TextBlock x:Name="MsHint" Style="{StaticResource RowDesc}" />
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Button x:Name="MsConnectButton" Content="Połącz konto Microsoft" Click="MsConnect_Click" Margin="0,0,8,0"
+                                            Style="{DynamicResource AccentButtonStyle}" />
+                                    <Button x:Name="MsSyncButton" Content="Odśwież listę" Click="MsSync_Click" Margin="0,0,8,0" />
+                                    <Button x:Name="MsDisconnectButton" Content="Rozłącz" Click="MsDisconnect_Click" />
+                                </WrapPanel>
+                                <TextBlock x:Name="MsMessage" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource RowTitle}" Text="Identyfikator aplikacji (klienta) z Microsoft Entra" />
+                                <TextBlock x:Name="MsClientIdHint" Style="{StaticResource RowDesc}" />
+                                <TextBox x:Name="MsClientIdBox" Margin="0,8,0,0" FontFamily="Cascadia Mono, Consolas" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource Section}" Text="Kalendarze" />
+                        <Border Style="{StaticResource Card}" Padding="4">
+                            <ListBox x:Name="MsList" MinHeight="48" MaxHeight="320" Background="Transparent" BorderThickness="0" />
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===== Adresy iCal ===== -->
+                    <StackPanel x:Name="PageIcal" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}" Padding="4">
+                            <ListBox x:Name="CalList" MinHeight="48" MaxHeight="240" Background="Transparent" BorderThickness="0"
+                                     SelectionChanged="CalList_SelectionChanged" />
+                        </Border>
+                        <TextBlock Style="{StaticResource Section}" Text="Kalendarz" />
+                        <Border Style="{StaticResource Card}" Padding="16">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,0,0,4" Text="Nazwa" />
+                                <TextBox x:Name="NameBox" />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Kolor" />
+                                <StackPanel Orientation="Horizontal">
+                                    <WrapPanel x:Name="ColorPanel" VerticalAlignment="Center" />
+                                    <TextBox x:Name="ColorBox" Width="96" Margin="8,0,0,0" VerticalAlignment="Center" TextChanged="ColorBox_TextChanged" />
+                                    <Border x:Name="ColorPreview" Width="4" Height="24" CornerRadius="2" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
+                                           Text="Adres iCal, link do kalendarza Google, kod &lt;iframe&gt; albo identyfikator kalendarza" />
+                                <PasswordBox x:Name="UrlBox" />
+                                <TextBlock x:Name="UrlHint" Style="{StaticResource Hint}" />
+
+                                <CheckBox x:Name="EnabledBox" Content="Pokazuj ten kalendarz" Margin="0,12,0,0" IsChecked="True" />
+
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                    <Button Content="Zapisz" Click="Save_Click" Style="{DynamicResource AccentButtonStyle}" Margin="0,0,8,0" />
+                                    <Button Content="Testuj" Click="Test_Click" Margin="0,0,8,0" />
+                                    <Button Content="Nowy" Click="New_Click" Margin="0,0,8,0" />
+                                    <Button Content="Usuń" Click="Delete_Click" />
+                                </StackPanel>
+                                <TextBlock x:Name="StatusText" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===== O programie ===== -->
+                    <StackPanel x:Name="PageAbout" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}" Padding="16">
+                            <DockPanel>
+                                <Image Source="pack://application:,,,/CalendarFlyout;component/app.ico" Width="48" Height="48" Margin="0,0,16,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="TrayDay" FontSize="20" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="AboutVersion" Style="{StaticResource RowDesc}" FontSize="14" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="Kalendarz w zasobniku Windows: adresy iCal, Kalendarz Google i Outlook ze spotkaniami Teams." />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
+                                <Button x:Name="CheckUpdateButton" DockPanel.Dock="Right" Content="Sprawdź teraz" Click="CheckUpdate_Click" VerticalAlignment="Center" Margin="16,0,0,0" />
+                                <TextBlock Style="{StaticResource RowIcon}" Text="&#xE895;" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="Aktualizacje" />
+                                    <TextBlock x:Name="AboutUpdateText" Style="{StaticResource RowDesc}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <TextBlock Style="{StaticResource Section}" Text="Linki" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource RowTitle}"><Hyperlink Click="Link_Click" Tag="project">Strona projektu na GitHubie</Hyperlink></TextBlock>
+                                <Border Style="{StaticResource CardDivider}" />
+                                <TextBlock Style="{StaticResource RowTitle}"><Hyperlink Click="Link_Click" Tag="releases">Wydania i lista zmian</Hyperlink></TextBlock>
+                                <Border Style="{StaticResource CardDivider}" />
+                                <TextBlock Style="{StaticResource RowTitle}"><Hyperlink Click="Link_Click" Tag="issues">Zgłoś błąd albo pomysł</Hyperlink></TextBlock>
+                                <Border Style="{StaticResource CardDivider}" />
+                                <TextBlock Style="{StaticResource RowTitle}"><Hyperlink Click="Link_Click" Tag="privacy">Polityka prywatności</Hyperlink></TextBlock>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
+                                   Text="Licencja MIT. Program nie ma własnego serwera: łączy się tylko z kalendarzami, które dodasz, oraz z GitHubem po listę wydań." />
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
     </Grid>
 </Window>

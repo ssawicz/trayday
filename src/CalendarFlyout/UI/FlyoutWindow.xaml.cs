@@ -53,10 +53,16 @@ namespace CalendarFlyout.UI
 
         // ------------------------------------------------------------ pokazywanie
 
-        public void ShowFlyout()
+        /// <summary>Pokazuje panel; <paramref name="day"/> (np. z kliknięcia w przypomnienie) wybiera dzień w agendzie.</summary>
+        public void ShowFlyout(DateTime? day = null)
         {
-            if (IsVisible) { Activate(); return; }
-            _selected = DateTime.Today;
+            if (IsVisible)
+            {
+                if (day is { } d) { _selected = d.Date; _month = FirstOfMonth(_selected); Render(); }
+                Activate();
+                return;
+            }
+            _selected = (day ?? DateTime.Today).Date;
             _month = FirstOfMonth(_selected);
             UpdateClock();
             Render();

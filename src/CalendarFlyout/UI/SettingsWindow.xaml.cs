@@ -33,7 +33,9 @@ namespace CalendarFlyout.UI
         private CalendarConfig? _editing;
         private bool _loading;
 
-        internal SettingsWindow(AppSettings settings, SettingsStore store, ITextCache cache, HttpClient http, GoogleHub google, MicrosoftHub microsoft, Func<Task> onChanged)
+        private readonly SettingsActions _actions;
+
+        internal SettingsWindow(AppSettings settings, SettingsStore store, ITextCache cache, HttpClient http, GoogleHub google, MicrosoftHub microsoft, SettingsActions actions)
         {
             InitializeComponent();
             _google = google;
@@ -42,7 +44,9 @@ namespace CalendarFlyout.UI
             _store = store;
             _cache = cache;
             _http = http;
-            _onChanged = onChanged;
+            _actions = actions;
+            _onChanged = actions.OnSourcesChanged;
+            KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) Close(); };
 
             // próbki kolorów jako proste kółka (przycisk Fluent zmieniałby im tło po najechaniu)
             foreach (var (name, hex) in Palette)
@@ -68,6 +72,10 @@ namespace CalendarFlyout.UI
             Closed += (_, _) => { _googleCts?.Cancel(); _msCts?.Cancel(); };
             RenderGoogle();
             RenderMicrosoft();
+            InitNotifications();
+            RenderAbout();
+            NavVersion.Text = "Wersja " + _actions.Version;
+            if (Nav.SelectedIndex < 0) Nav.SelectedIndex = 0;
         }
 
         private void RefreshList(string? selectId = null)

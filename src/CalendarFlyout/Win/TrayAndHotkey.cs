@@ -48,51 +48,35 @@ namespace CalendarFlyout.Win
         }
     }
 
-    /// <summary>Ikona w zasobniku z dzisiejszym numerem dnia.</summary>
+    /// <summary>
+    /// Ikona w zasobniku z dzisiejszym numerem dnia. Menu (prawy przycisk) rysuje aplikacja w WPF z motywem Fluent,
+    /// a dymki służą jako powiadomienia Windows (Windows 10/11 pokazuje je jako zwykłe powiadomienia systemowe).
+    /// </summary>
     internal sealed class TrayIcon : IDisposable
     {
         private readonly NotifyIcon _icon;
         private IntPtr _hIcon = IntPtr.Zero;
         private Icon? _current;
+        private Action? _balloonClick;
 
         public event Action? ToggleRequested;
-        public event Action? RefreshRequested;
-        public event Action? SettingsRequested;
-        public event Action? ExitRequested;
-        public event Action? AboutRequested;
-        public event Action? UpdateRequested;
-
-        private readonly ToolStripMenuItem _updateItem;
-        private readonly ToolStripSeparator _updateSeparator;
-        private bool _balloonIsUpdate;
+        /// <summary>Prawy przycisk: aplikacja pokazuje swoje menu przy kursorze.</summary>
+        public event Action? MenuRequested;
 
         public TrayIcon()
         {
-            var menu = new ContextMenuStrip();
-            _updateItem = new ToolStripMenuItem("", null, (_, _) => UpdateRequested?.Invoke()) { Visible = false };
-            _updateItem.Font = new Font(_updateItem.Font, FontStyle.Bold);
-            _updateSeparator = new ToolStripSeparator { Visible = false };
-            menu.Items.Add(_updateItem);
-            menu.Items.Add(_updateSeparator);
-            menu.Items.Add("Pokaż kalendarz", null, (_, _) => ToggleRequested?.Invoke());
-            menu.Items.Add("Odśwież", null, (_, _) => RefreshRequested?.Invoke());
-            menu.Items.Add("Ustawienia…", null, (_, _) => SettingsRequested?.Invoke());
-            menu.Items.Add("O programie…", null, (_, _) => AboutRequested?.Invoke());
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Zakończ", null, (_, _) => ExitRequested?.Invoke());
-
             _icon = new NotifyIcon
             {
                 Text = "TrayDay (Win+Shift+K)",
-                ContextMenuStrip = menu,
                 Visible = true,
             };
-            _icon.MouseClick += (_, e) =>
+            _icon.MouseUp += (_, e) =>
             {
                 if (e.Button == MouseButtons.Left) ToggleRequested?.Invoke();
+                else if (e.Button == MouseButtons.Right) MenuRequested?.Invoke();
             };
-            _icon.BalloonTipClicked += (_, _) => { if (_balloonIsUpdate) UpdateRequested?.Invoke(); };
-            _icon.BalloonTipClosed += (_, _) => _balloonIsUpdate = false;
+            _icon.BalloonTipClicked += (_, _) => { var a = _balloonClick; _balloonClick = null; a?.Invoke(); };
+            _icon.BalloonTipClosed += (_, _) => _balloonClick = null;
             SetDay(DateTime.Today);
         }
 
@@ -130,21 +114,15 @@ namespace CalendarFlyout.Win
             _hIcon = newHandle;
         }
 
-        public void ShowBalloon(string title, string text)
+        /// <summary>Powiadomienie Windows; <paramref name="onClick"/> po kliknięciu w nie (np. otwarcie dnia w panelu).</summary>
+        public void ShowBalloon(string title, string text, Action? onClick = null, int timeoutMs = 10000)
         {
-            _balloonIsUpdate = false;
-            _icon.ShowBalloonTip(5000, title, text, ToolTipIcon.Info);
+            _balloonClick = onClick;
+            // limity Windows: tytuł 63 znaki, treść 255
+            _icon.ShowBalloonTip(timeoutMs, Trim(title, 63), Trim(text, 255), ToolTipIcon.None);
         }
 
-        /// <summary>Pozycja „Pobierz wersję X…” na górze menu i dymek, którego kliknięcie otwiera stronę wydań.</summary>
-        public void ShowUpdate(string version)
-        {
-            _updateItem.Text = $"Pobierz wersję {version}…";
-            _updateItem.Visible = _updateSeparator.Visible = true;
-            _balloonIsUpdate = true;
-            _icon.ShowBalloonTip(10000, $"TrayDay {version} jest dostępny",
-                "Kliknij, żeby otworzyć stronę wydania. Program niczego nie pobiera sam.", ToolTipIcon.Info);
-        }
+        private static string Trim(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
         private static GraphicsPath RoundedRect(Rectangle r, int radius)
         {

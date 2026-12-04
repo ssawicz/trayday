@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -142,6 +143,65 @@ Check("złośliwe .ics: bez wyjątku", hostileError == null, hostileError);
 Check("złośliwe .ics: dobre wydarzenie nadal widać", hostileEvents?.Any(e => e.Title == "Dobre") == true);
 Check("złośliwe .ics: zły INTERVAL = 1", hostileEvents?.Count(e => e.Title == "Zly interval") == 30, hostileEvents?.Count(e => e.Title == "Zly interval").ToString());
 Check("złośliwe .ics: szybko (< 3 s)", hostileSw.ElapsedMilliseconds < 3000, hostileSw.ElapsedMilliseconds + " ms");
+
+// przypomnienia: 7 dni i 24 godziny przed, tylko w godzinach pracy 7:30–15:30, pn–pt
+// (grudzień 2026: 4 = piątek, 7 = poniedziałek, 15 = wtorek)
+var rs = new ReminderSettings();
+var noneShown = new HashSet<string>();
+CalEvent Ev(string uid, DateTime start, bool allDay = false) => new CalEvent { Uid = uid, Title = uid, Start = start, End = allDay ? start.AddDays(1) : start.AddHours(1), AllDay = allDay, CalendarId = "c" };
+string Kinds(IEnumerable<DueReminder> d) => string.Join(",", d.Select(r => r.Event.Uid + ":" + (r.Kind == ReminderKind.DayBefore ? "24h" : "7d")));
+
+Check("przypomnienia: 24 h przed w godzinach pracy -> ten sam moment",
+    ReminderPlanner.LatestWorkMomentAtOrBefore(new DateTime(2026, 12, 14, 10, 0, 0), rs) == new DateTime(2026, 12, 14, 10, 0, 0));
+Check("przypomnienia: po 15:30 -> 15:29 tego dnia",
+    ReminderPlanner.LatestWorkMomentAtOrBefore(new DateTime(2026, 12, 14, 18, 0, 0), rs) == new DateTime(2026, 12, 14, 15, 29, 0));
+Check("przypomnienia: przed 7:30 -> 15:29 poprzedniego dnia roboczego (pn -> pt)",
+    ReminderPlanner.LatestWorkMomentAtOrBefore(new DateTime(2026, 12, 14, 6, 0, 0), rs) == new DateTime(2026, 12, 11, 15, 29, 0));
+Check("przypomnienia: niedziela -> piątek 15:29",
+    ReminderPlanner.LatestWorkMomentAtOrBefore(new DateTime(2026, 12, 13, 8, 0, 0), rs) == new DateTime(2026, 12, 11, 15, 29, 0));
+Check("przypomnienia: dokładnie 15:30 -> 15:29",
+    ReminderPlanner.LatestWorkMomentAtOrBefore(new DateTime(2026, 12, 14, 15, 30, 0), rs) == new DateTime(2026, 12, 14, 15, 29, 0));
+
+var tue10 = Ev("wt10", new DateTime(2026, 12, 15, 10, 0, 0));
+var tue18 = Ev("wt18", new DateTime(2026, 12, 15, 18, 0, 0));
+var mon8 = Ev("pn8", new DateTime(2026, 12, 14, 8, 0, 0));
+var wedAll = Ev("srCaly", new DateTime(2026, 12, 16), allDay: true);
+var all4 = new[] { tue10, tue18, mon8, wedAll };
+var shownWeek = new HashSet<string>(all4.Select(e => ReminderPlanner.KeyOf(e, ReminderKind.WeekBefore)));
+
+Check("przypomnienia: pon 9:59 -> nic dla wt 10:00 (7 dni już pokazane)",
+    !ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 14, 9, 59, 0), rs, shownWeek).Any());
+Check("przypomnienia: pon 10:00 -> 24 h przed wt 10:00",
+    Kinds(ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 14, 10, 0, 0), rs, shownWeek)) == "wt10:24h");
+Check("przypomnienia: wt 18:00 -> pon 15:29, nie wieczorem",
+    Kinds(ReminderPlanner.Due(new[] { tue18 }, new DateTime(2026, 12, 14, 15, 29, 0), rs, shownWeek)) == "wt18:24h"
+    && !ReminderPlanner.Due(new[] { tue18 }, new DateTime(2026, 12, 14, 15, 28, 0), rs, shownWeek).Any());
+Check("przypomnienia: pon 8:00 -> piątek 15:29",
+    Kinds(ReminderPlanner.Due(new[] { mon8 }, new DateTime(2026, 12, 11, 15, 29, 0), rs, shownWeek)) == "pn8:24h");
+Check("przypomnienia: całodniowe w środę -> wtorek 7:30",
+    Kinds(ReminderPlanner.Due(new[] { wedAll }, new DateTime(2026, 12, 15, 7, 30, 0), rs, shownWeek)) == "srCaly:24h"
+    && !ReminderPlanner.Due(new[] { wedAll }, new DateTime(2026, 12, 15, 7, 29, 0), rs, shownWeek).Any());
+Check("przypomnienia: poza godzinami pracy nic (pon 16:00, sobota)",
+    !ReminderPlanner.Due(all4, new DateTime(2026, 12, 14, 16, 0, 0), rs, noneShown).Any() && !ReminderPlanner.Due(all4, new DateTime(2026, 12, 12, 10, 0, 0), rs, noneShown).Any());
+Check("przypomnienia: 7 dni przed wt 10:00 -> wt 8 grudnia 10:00",
+    Kinds(ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 8, 10, 0, 0), rs, noneShown)) == "wt10:7d"
+    && !ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 8, 9, 59, 0), rs, noneShown).Any());
+Check("przypomnienia: zaległe 7 dni nie razem z 24 h",
+    Kinds(ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 14, 12, 0, 0), rs, noneShown)) == "wt10:24h");
+var shownDay = new HashSet<string> { ReminderPlanner.KeyOf(tue10, ReminderKind.DayBefore) };
+Check("przypomnienia: pokazane się nie powtarza, po początku wydarzenia nic",
+    !ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 14, 12, 0, 0), rs, shownDay).Any()
+    && !ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 15, 11, 0, 0), rs, noneShown).Any());
+Check("przypomnienia: terminy sprzed włączenia nie są nadrabiane",
+    !ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 14, 12, 0, 0), rs, noneShown, since: new DateTime(2026, 12, 14, 11, 0, 0)).Any()
+    && Kinds(ReminderPlanner.Due(new[] { tue10 }, new DateTime(2026, 12, 14, 12, 0, 0), rs, noneShown, since: new DateTime(2026, 12, 14, 9, 0, 0))) == "wt10:24h");
+Check("przypomnienia: wyłączone -> nic", !ReminderPlanner.Due(all4, new DateTime(2026, 12, 14, 10, 0, 0), new ReminderSettings { Enabled = false }, noneShown).Any());
+Check("przypomnienia: własne godziny 9:00–17:00, także weekend",
+    ReminderPlanner.LatestWorkMomentAtOrBefore(new DateTime(2026, 12, 13, 18, 0, 0), new ReminderSettings { WorkStart = "9:00", WorkEnd = "17:00", WorkdaysOnly = false }) == new DateTime(2026, 12, 13, 16, 59, 0));
+Check("przypomnienia: tekst „Jutro o 10:00”", ReminderPlanner.WhenText(tue10, new DateTime(2026, 12, 14, 10, 0, 0)) == "Jutro o 10:00",
+    ReminderPlanner.WhenText(tue10, new DateTime(2026, 12, 14, 10, 0, 0)));
+Check("przypomnienia: tekst za 7 dni", ReminderPlanner.WhenText(tue10, new DateTime(2026, 12, 8, 10, 0, 0)) == "Za 7 dni, wtorek 15 grudnia, 10:00",
+    ReminderPlanner.WhenText(tue10, new DateTime(2026, 12, 8, 10, 0, 0)));
 
 // sprawdzanie aktualizacji: porządek wersji i wybór wydania z odpowiedzi API GitHuba
 int Cmp(string a, string b) => Math.Sign(UpdateCheck.Compare(UpdateCheck.Parse(a)!.Value, UpdateCheck.Parse(b)!.Value));

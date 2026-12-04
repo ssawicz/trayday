@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using CalendarFlyout.Core;
@@ -84,17 +87,20 @@ namespace CalendarFlyout
 
             _tray = new TrayIcon();
             _tray.ToggleRequested += () => _flyout.Toggle();
-            _tray.RefreshRequested += () => _ = RefreshAsync();
-            _tray.SettingsRequested += OpenSettings;
-            _tray.ExitRequested += ExitApp;
-            _tray.AboutRequested += ShowAbout;
-            _tray.UpdateRequested += () => OpenUrl(UpdateCheck.ReleasesUrl);
+            _tray.MenuRequested += ShowTrayMenu;
             _iconDay = DateTime.Today;
+
+            // przypomnienia działają od pierwszego uruchomienia tej wersji; wcześniejszych terminów nie nadrabiamy
+            if (_settings.RemindersSince == null)
+            {
+                _settings.RemindersSince = DateTime.Now;
+                try { _store.Save(_settings); } catch (Exception ex) { ErrorLog.Write(ex); }
+            }
 
             _hotkey = new HotkeyManager(_flyout);
             _hotkey.Pressed += () => _flyout.Toggle();
             if (!_hotkey.Register(NativeMethods.MOD_WIN | NativeMethods.MOD_SHIFT, VK_K))
-                _tray.ShowBalloon("Kalendarz", "Skrót Win+Shift+K jest zajęty przez inny program. Użyj ikony w zasobniku.");
+                _tray.ShowBalloon("Skrót Win+Shift+K jest zajęty", "Inny program używa tego skrótu. Kalendarz otworzysz kliknięciem ikony w zasobniku.");
 
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
             int minutes = 0;
@@ -103,6 +109,7 @@ namespace CalendarFlyout
                 if (DateTime.Today != _iconDay) { _iconDay = DateTime.Today; _tray.SetDay(_iconDay); }
                 if (++minutes >= Math.Max(1, _settings.RefreshMinutes)) { minutes = 0; _ = RefreshAsync(); }
                 _ = CheckForUpdateAsync(); // pierwszy raz minutę po starcie, potem najwyżej raz na dobę
+                CheckReminders();
             };
             _timer.Start();
 
@@ -162,7 +169,9 @@ namespace CalendarFlyout
                 if (newer != null && newer != _newerVersion)
                 {
                     _newerVersion = newer;
-                    _tray.ShowUpdate(newer);
+                    _tray.ShowBalloon($"TrayDay {newer} jest dostępny",
+                        "Kliknij, żeby otworzyć stronę wydania. Program niczego nie pobiera sam.",
+                        () => OpenUrl(UpdateCheck.ReleasesUrl));
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or FormatException or System.Text.Json.JsonException)
@@ -173,30 +182,152 @@ namespace CalendarFlyout
             finally { _checking = false; }
         }
 
-        private void ShowAbout()
+        /// <summary>Ręczne sprawdzenie z ustawień: nowsza wersja albo null; błąd sieci przechodzi dalej.</summary>
+        private async Task<string?> CheckForUpdateNowAsync()
         {
-            var update = _newerVersion != null ? $"\n\nDostępna jest nowsza wersja: {_newerVersion}." : "";
-            var text = $"TrayDay {AppVersion}\n\nKalendarz w zasobniku Windows: iCal, Google Calendar i Outlook.\nLicencja MIT, kod źródłowy: {UpdateCheck.ProjectUrl}{update}\n\nOtworzyć stronę projektu?";
-            if (MessageBox.Show(text, "O programie", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
-                OpenUrl(_newerVersion != null ? UpdateCheck.ReleasesUrl : UpdateCheck.ProjectUrl);
+            var newer = await UpdateCheck.FetchNewerAsync(_http, AppVersion.ToString(), CancellationToken.None);
+            _retryAfterUtc = DateTime.UtcNow.AddHours(24);
+            if (newer != null) _newerVersion = newer;
+            return newer;
+        }
+
+        // ------------------------------------------------------------ przypomnienia
+
+        private void CheckReminders()
+        {
+            try
+            {
+                var s = _settings.Reminders;
+                var now = DateTime.Now;
+                if (!s.Enabled || !ReminderPlanner.IsWorkTime(now, s) || _svc.LastRefresh == null) return;
+                var events = _svc.GetEvents(now.Date, now.Date.AddDays(9));
+                var shown = new HashSet<string>(_settings.ShownReminders);
+                var due = ReminderPlanner.Due(events, now, s, shown, _settings.RemindersSince);
+                if (due.Count == 0) return;
+
+                _settings.ShownReminders.AddRange(due.Select(d => d.Key));
+                PruneShownReminders(now);
+                _store.Save(_settings);
+                ShowReminders(due, now);
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
+        }
+
+        /// <summary>Usuwa klucze wydarzeń, które już minęły (klucz zawiera początek wydarzenia yyyyMMddHHmm).</summary>
+        private void PruneShownReminders(DateTime now)
+        {
+            var cutoff = now.AddDays(-2).ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
+            _settings.ShownReminders.RemoveAll(k =>
+            {
+                var parts = k.Split('|');
+                return parts.Length >= 3 && string.CompareOrdinal(parts[^2], cutoff) < 0;
+            });
+            if (_settings.ShownReminders.Count > 1000) _settings.ShownReminders.RemoveRange(0, _settings.ShownReminders.Count - 1000);
+        }
+
+        private void ShowReminders(IReadOnlyList<DueReminder> due, DateTime now)
+        {
+            var first = due[0].Event;
+            Action open = () => _flyout.ShowFlyout(first.Start.Date);
+            if (due.Count == 1)
+            {
+                var e = first;
+                var details = ReminderPlanner.WhenText(e, now);
+                if (!e.AllDay && e.End > e.Start) details += "–" + e.End.ToString("H:mm", CultureInfo.InvariantCulture);
+                details += " · " + e.CalendarName;
+                if (!string.IsNullOrWhiteSpace(e.Location) && !LinkExtractor.LooksLikeUrl(e.Location)) details += "\n" + e.Location;
+                if (e.JoinUrl != null) details += "\nSpotkanie online: przycisk „Dołącz” w kalendarzu";
+                _tray.ShowBalloon(e.Title, details, open);
+                return;
+            }
+            // kilka naraz: jedno powiadomienie z listą zamiast serii dymków
+            var lines = due.Take(4).Select(d => ReminderPlanner.WhenText(d.Event, now) + " · " + d.Event.Title).ToList();
+            if (due.Count > 4) lines.Add($"i jeszcze {due.Count - 4}");
+            _tray.ShowBalloon($"Nadchodzące wydarzenia: {due.Count}", string.Join("\n", lines), open);
+        }
+
+        private void ShowTestReminder()
+        {
+            var now = DateTime.Now;
+            var next = _svc.GetEvents(now, now.AddDays(30)).FirstOrDefault(e => e.Start > now);
+            if (next != null) ShowReminders(new[] { new DueReminder(next, ReminderKind.DayBefore, next.Start, "") }, now);
+            else _tray.ShowBalloon("Tak wygląda przypomnienie", "W ciągu 30 dni nie ma żadnego wydarzenia, więc to tylko przykład.");
+        }
+
+        // ------------------------------------------------------------ menu ikony
+
+        private Window? _menuHost;
+
+        /// <summary>
+        /// Menu przy ikonie w zasobniku w stylu Windows 11 (ContextMenu z motywem Fluent). Pomocnicze, niewidoczne okno
+        /// dostaje fokus, żeby menu zamykało się po kliknięciu obok, jak menu systemowe.
+        /// </summary>
+        private void ShowTrayMenu()
+        {
+            _flyout.HideFlyout();
+            _menuHost ??= new Window
+            {
+                WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent,
+                ShowInTaskbar = false, Topmost = true, Width = 1, Height = 1, ResizeMode = ResizeMode.NoResize,
+            };
+            var p = System.Windows.Forms.Control.MousePosition;
+            _menuHost.Left = p.X; _menuHost.Top = p.Y; // tylko do aktywacji; menu i tak staje przy kursorze
+            _menuHost.Show();
+            _menuHost.Activate();
+            NativeMethods.SetForegroundWindow(new WindowInteropHelper(_menuHost).Handle);
+
+            var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, PlacementTarget = _menuHost };
+            if (_newerVersion != null)
+            {
+                menu.Items.Add(TrayItem($"Pobierz wersję {_newerVersion}", "", () => OpenUrl(UpdateCheck.ReleasesUrl), bold: true));
+                menu.Items.Add(new Separator());
+            }
+            menu.Items.Add(TrayItem("Pokaż kalendarz", "", () => _flyout.ShowFlyout()));
+            menu.Items.Add(TrayItem("Odśwież", "", () => _ = RefreshAsync()));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(TrayItem("Ustawienia", "", () => OpenSettings()));
+            menu.Items.Add(TrayItem("O programie", "", () => OpenSettings(SettingsPage.About)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(TrayItem("Zakończ", "", ExitApp));
+            menu.Closed += (_, _) => _menuHost?.Hide();
+            menu.IsOpen = true;
+        }
+
+        private static MenuItem TrayItem(string text, string glyph, Action onClick, bool bold = false)
+        {
+            var item = new MenuItem
+            {
+                Header = text,
+                FontWeight = bold ? FontWeights.Medium : FontWeights.Normal,
+                Icon = new TextBlock { Text = glyph, FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16 },
+            };
+            item.Click += (_, _) => onClick();
+            return item;
         }
 
         /// <summary>Otwiera wyłącznie stałe adresy projektu (nie treść z sieci) w domyślnej przeglądarce.</summary>
-        private static void OpenUrl(string url)
+        internal static void OpenUrl(string url)
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
             catch (Exception ex) { ErrorLog.Write(ex); }
         }
 
-        private void OpenSettings()
+        private void OpenSettings() => OpenSettings(SettingsPage.General);
+
+        private void OpenSettings(SettingsPage page)
         {
-            if (_settingsWindow != null) { _settingsWindow.Activate(); return; }
+            if (_settingsWindow != null) { _settingsWindow.ShowPage(page); _settingsWindow.Activate(); return; }
             _flyout.HideFlyout();
-            _settingsWindow = new SettingsWindow(_settings, _store, _cache, _http, _google, _microsoft, async () =>
+            var actions = new SettingsActions
             {
-                ApplySources();
-                await RefreshAsync();
-            });
+                OnSourcesChanged = async () => { ApplySources(); await RefreshAsync(); },
+                CheckForUpdate = CheckForUpdateNowAsync,
+                NewerVersion = () => _newerVersion,
+                ShowTestReminder = ShowTestReminder,
+                Version = AppVersion.ToString(),
+            };
+            _settingsWindow = new SettingsWindow(_settings, _store, _cache, _http, _google, _microsoft, actions);
+            _settingsWindow.ShowPage(page);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
             _settingsWindow.Activate();
