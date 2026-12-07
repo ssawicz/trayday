@@ -40,17 +40,20 @@ Lista rzeczy do sprawdzenia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TES
 Pobierz `TrayDay-Setup-….exe` ze strony [Releases](../../releases) i uruchom. Instalator nie wymaga uprawnień administratora i ma w środku .NET, więc niczego więcej nie trzeba instalować.
 Program trafia zawsze do `%LOCALAPPDATA%\Programs\TrayDay` (instalator nie pozwala wybrać innego folderu), dostaje skrót w menu Start i, jeśli zostawisz zaznaczoną opcję, uruchamia się razem z Windows.
 
-Instalator nie ma podpisu cyfrowego, dlatego SmartScreen może pokazać „System Windows ochronił ten komputer”. Kliknij „Więcej informacji”, a potem „Uruchom mimo to”. Możesz też zbudować program ze źródeł (punkt 6).
+Instalator nie ma podpisu cyfrowego, dlatego SmartScreen może pokazać „System Windows ochronił ten komputer”. Nie uruchamiaj instalatora TrayDay pobranego spoza strony Releases tego repozytorium; przed uruchomieniem możesz go sprawdzić (niżej, „Sprawdzenie pobranego pliku”). Potem kliknij „Więcej informacji” i „Uruchom mimo to”. Możesz też zbudować program ze źródeł (punkt 6).
 
 Program odinstalujesz w Ustawieniach Windows, w sekcji Aplikacje. Deinstalator zawsze unieważnia token Google i usuwa z komputera tokeny kont, tajne adresy iCal i pobrane wydarzenia, także przy cichej deinstalacji. Potem pyta, czy usunąć też pozostałe ustawienia (nazwy i kolory kalendarzy, preferencje); domyślnie zostają. Przy cichej deinstalacji usunie je parametr `/PURGE` (np. `unins000.exe /VERYSILENT /PURGE`). Dostęp aplikacji w Microsoft odbiera się na stronie konta Microsoft.
 
 ### Sprawdzenie pobranego pliku
 
-Od wersji 1.1.0 każde wydanie ma plik `SHA256SUMS` i atestację pochodzenia z GitHub Actions. Atestacja potwierdza, że instalator zbudował workflow z tego repozytorium, z konkretnego commita:
+Od wersji 1.1.0 każde wydanie ma plik `SHA256SUMS` i atestację pochodzenia z GitHub Actions. Atestacja potwierdza, że instalator zbudował workflow wydania (`release.yml`) z gałęzi `main` tego repozytorium, z konkretnego commita. Samo `--repo` przyjęłoby atestację z dowolnego workflowu i gałęzi, dlatego polecenie sprawdza też workflow i gałąź:
 
 ```powershell
 Get-FileHash .\TrayDay-Setup-<wersja>.exe   # porównaj z SHA256SUMS
-gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday
+gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday `
+  --signer-workflow ssawicz/trayday/.github/workflows/release.yml `
+  --source-ref refs/heads/main `
+  --deny-self-hosted-runners
 ```
 
 ### Aktualizacje
@@ -180,7 +183,7 @@ Wersji przenośnej nie uruchamiaj z folderu Pobrane ani z innego katalogu, do kt
 
 ### Instalator
 
-1. Raz: `winget install JRSoftware.InnoSetup --scope user`.
+1. Raz: `winget install JRSoftware.InnoSetup --version 6.7.3 --scope user` (ta sama wersja co w workflow wydania).
 2. Uruchom `installer.cmd`. Instalator powstaje w `dist\TrayDay-Setup-<wersja>.exe` i ma około 50 MB.
 
 Numer wersji jest w jednym miejscu, w `<Version>` w `src/CalendarFlyout/CalendarFlyout.csproj`. Czytają go instalator, workflow wydania i sam program.

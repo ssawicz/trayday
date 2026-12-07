@@ -15,7 +15,7 @@ for %%P in ("%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" "%ProgramFiles(x86)%
 )
 if not defined ISCC (
     echo Brak Inno Setup 6. Zainstaluj poleceniem:
-    echo     winget install JRSoftware.InnoSetup --scope user
+    echo     winget install JRSoftware.InnoSetup --version 6.7.3 --scope user
     exit /b 1
 )
 

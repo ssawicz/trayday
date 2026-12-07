@@ -16,7 +16,7 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Kreator jest po polsku; opcje „Uruchamiaj razem z Windows” (zaznaczona) i „Ikona na pulpicie” (odznaczona) działają zgodnie z wyborem.
 - [ ] Kreator w motywie jasnym i ciemnym, przy skali 100% i 150%: ikona TrayDay w prawym górnym rogu jest cała, a przyciski „Dalej” i „Anuluj” są widoczne. Potwierdzone: ciemny, 150%, 4.12.2026 (zrzut kreatora).
 - [ ] Po instalacji jest skrót TrayDay w menu Start i wpis w Ustawienia → Aplikacje.
-- [ ] Pobrany instalator zgadza się z `SHA256SUMS` (`Get-FileHash TrayDay-Setup-<wersja>.exe`), a `gh attestation verify TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday` potwierdza pochodzenie.
+- [ ] Pobrany instalator zgadza się z `SHA256SUMS` (`Get-FileHash TrayDay-Setup-<wersja>.exe`), a `gh attestation verify TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday --signer-workflow ssawicz/trayday/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners` potwierdza pochodzenie (SEC-29). Na forku: plik atestowany z innej gałęzi lub innego workflowu nie przechodzi tego polecenia.
 - [ ] Instalacja nowej wersji na starszą, gdy program działa: instalator zamyka program, ustawienia i kalendarze zostają.
 - [ ] Odinstalowanie: pytanie o usunięcie ustawień; „Nie” zostawia `%APPDATA%\CalendarFlyout`, „Tak” usuwa oba katalogi. Wpis autostartu znika w obu przypadkach.
 - [ ] SEC-14: po połączeniu Google i Microsoft i dodaniu adresu iCal uruchom `unins000.exe /VERYSILENT`: pozostały `secrets.json` (jeśli został) nie ma niepustych wartości, aplikacja znika z myaccount.google.com/connections, katalogu `cache` nie ma. Przy `unins000.exe /VERYSILENT /PURGE` oba katalogi `CalendarFlyout` są usunięte.
