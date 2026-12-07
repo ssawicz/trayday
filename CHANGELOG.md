@@ -29,6 +29,7 @@ Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wyd
 - Instalator uruchomiony jako administrator ostrzega o tym i nie uruchamia programu po instalacji, a sam TrayDay nie startuje z uprawnieniami administratora (SEC-23).
 - Biblioteki grafiki WPF są instalowane obok programu, zamiast wypakowywania przy każdym starcie do `%TEMP%\.net` (SEC-24). `build.cmd selfcontained` tworzy w `dist` exe i te biblioteki; przenoś cały folder.
 - Instalator zamyka przed aktualizacją tylko TrayDay bieżącego konta, nie innych zalogowanych osób (SEC-38).
+- Kolory kalendarzy są przyjmowane tylko w postaci `#RRGGBB`, także przy odczycie `settings.json` (SEC-36). Inna wartość (np. pełna składnia kolorów WPF z adresem profilu ICC) daje kolor domyślny.
 
 ## 1.3.0 - 2026-12-04
 

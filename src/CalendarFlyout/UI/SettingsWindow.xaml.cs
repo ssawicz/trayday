@@ -246,8 +246,10 @@ namespace CalendarFlyout.UI
 
         private static Brush SafeBrush(string hex)
         {
-            try { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); }
-            catch { return Brushes.Gray; }
+            // tylko #RRGGBB (SEC-36)
+            if (SafeColor.Normalize(hex, "").Length == 0) return Brushes.Gray;
+            var (r, g, b) = SafeColor.Rgb(hex);
+            return new SolidColorBrush(Color.FromRgb(r, g, b));
         }
     }
 }

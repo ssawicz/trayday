@@ -197,7 +197,6 @@ namespace CalendarFlyout.Win
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
 
-        private static string NormalizeColor(string c) =>
-            c.Length == 7 && c[0] == '#' ? c.ToUpperInvariant() : "#039BE5";
+        private static string NormalizeColor(string c) => SafeColor.Normalize(c);
     }
 }

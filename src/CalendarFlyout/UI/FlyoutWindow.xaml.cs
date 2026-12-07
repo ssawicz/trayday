@@ -428,15 +428,9 @@ namespace CalendarFlyout.UI
         private static Brush BrushFrom(string hex)
         {
             if (BrushCache.TryGetValue(hex, out var b)) return b;
-            try
-            {
-                var c = (Color)ColorConverter.ConvertFromString(hex);
-                b = new SolidColorBrush(c);
-            }
-            catch
-            {
-                b = new SolidColorBrush(Color.FromRgb(0x03, 0x9B, 0xE5));
-            }
+            // tylko #RRGGBB, bez pełnej składni ColorConverter (ContextColor z URI profilu ICC) (SEC-36)
+            var (r, g, bl) = SafeColor.Rgb(hex);
+            b = new SolidColorBrush(Color.FromRgb(r, g, bl));
             b.Freeze();
             BrushCache[hex] = b;
             return b;

@@ -199,7 +199,7 @@ namespace CalendarFlyout.Core
         /// <summary>Kolor kalendarza: hexColor, a gdy pusty, kolor z palety Outlooka.</summary>
         internal static string ColorOf(string? hex, string? named)
         {
-            if (hex is { Length: 7 } && hex[0] == '#') return hex.ToUpperInvariant();
+            if (SafeColor.Normalize(hex, "") is { Length: > 0 } ok) return ok;
             return named switch
             {
                 "lightBlue" => "#0078D4",

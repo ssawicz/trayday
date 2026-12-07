@@ -224,6 +224,7 @@ namespace CalendarFlyout.Win
             // wersje do 1.3.0 trzymały sekrety w settings.json (Roaming): przenosimy je do secrets.json
             var legacy = raw != null ? SettingsSecrets.ReadLegacy(raw) : new LocalSecrets();
             SettingsSecrets.Apply(s, secrets, legacy);
+            SafeColor.NormalizeAll(s); // kolory z pliku przed jakimkolwiek renderem (SEC-36)
             if (!legacy.IsEmpty && !LoadFailed)
             {
                 try

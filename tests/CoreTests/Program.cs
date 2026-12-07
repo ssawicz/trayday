@@ -502,6 +502,24 @@ foreach (var rid in new[] { "RECURRENCE-ID;TZID=Pacific/Kiritimati:00010101T0000
     Check($"SEC-35: {rid} nie przerywa GetEvents", gerr == null && cnt == 1, gerr?.GetType().Name + " " + gerr?.Message);
 }
 
+// SEC-36: kolory tylko #RRGGBB
+Check("SEC-36: ContextColor z URI -> domyślny", SafeColor.Normalize("ContextColor file://x/p.icc 1,0,0,0") == "#039BE5");
+Check("SEC-36: #a1b2c3 -> #A1B2C3", SafeColor.Normalize("#a1b2c3") == "#A1B2C3");
+Check("SEC-36: sc#1,0,0,0 -> domyślny", SafeColor.Normalize("sc#1,0,0,0") == "#039BE5");
+Check("SEC-36: nazwa koloru -> domyślny", SafeColor.Normalize("Red") == "#039BE5" && SafeColor.Normalize(null) == "#039BE5");
+Check("SEC-36: Rgb", SafeColor.Rgb("#A1B2C3") == ((byte)0xA1, (byte)0xB2, (byte)0xC3));
+{
+    var st = new AppSettings();
+    st.Calendars.Add(new CalendarConfig { Color = "ContextColor file://attacker/share/p.icc 1,0,0,0" });
+    st.Google = new GoogleAccountConfig();
+    st.Google.Calendars.Add(new GoogleCalendarSelection { Color = "#00ff00" });
+    st.Microsoft = new MicrosoftAccountConfig();
+    st.Microsoft.Calendars.Add(new GoogleCalendarSelection { Color = "sc#1,0,0,0" });
+    SafeColor.NormalizeAll(st);
+    Check("SEC-36: NormalizeAll", st.Calendars[0].Color == "#039BE5" && st.Google.Calendars[0].Color == "#00FF00" && st.Microsoft.Calendars[0].Color == "#039BE5");
+}
+Check("SEC-36: Graph ColorOf odrzuca nie-hex", MicrosoftCalendarClient.ColorOf("ContextColor x", "lightBlue") == "#0078D4" && MicrosoftCalendarClient.ColorOf("#abcdef", null) == "#ABCDEF");
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
