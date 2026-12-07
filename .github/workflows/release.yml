@@ -39,7 +39,7 @@ jobs:
       - name: Inno Setup (przypięty)
         shell: pwsh
         env:
-          INNO_VERSION: 6.7.3
+          INNO_VERSION: 6.7.1
         run: |
           choco install innosetup --version=$env:INNO_VERSION --yes --no-progress --allow-downgrade --force
           if ($LASTEXITCODE -ne 0) { throw "Instalacja Inno Setup nie powiodła się" }

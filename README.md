@@ -197,7 +197,7 @@ Wersji przenośnej nie uruchamiaj z folderu Pobrane ani z innego katalogu, do kt
 
 ### Instalator
 
-1. Raz: `winget install JRSoftware.InnoSetup --version 6.7.3 --scope user` (ta sama wersja co w workflow wydania).
+1. Raz: `winget install JRSoftware.InnoSetup --version 6.7.1 --scope user` (ta sama wersja co w workflow wydania).
 2. Uruchom `installer.cmd`. Instalator powstaje w `dist\TrayDay-Setup-<wersja>.exe` i ma około 50 MB.
 
 Numer wersji jest w jednym miejscu, w `<Version>` w `src/CalendarFlyout/CalendarFlyout.csproj`. Czytają go instalator, workflow wydania i sam program.
