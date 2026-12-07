@@ -81,6 +81,8 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 ## Spotkania
 
 - [ ] „Dołącz” przy wydarzeniu z Teams, Meet, Zoom i ClickMeeting otwiera właściwy link; wydarzenie z innym linkiem nie ma przycisku.
+- [ ] SEC-08: podpowiedź „Dołącz” pokazuje host i ścieżkę; przy zaproszeniu z linkiem Zoom tylko w miejscu/opisie widać dopisek „link z treści zaproszenia”; spotkanie Teams z innym linkiem w miejscu otwiera link Teams.
+- [ ] SEC-09: zaproszenie z tytułem zawierającym nowe linie (np. z pliku .ics `SUMMARY:A\n09:00 · Praca\nTrayDay: …`) pokazuje się w agendzie w jednym wierszu; dymek przypomnienia zaczyna się od „Przypomnienie:”.
 
 ## Aktualizacje i „O programie”
 

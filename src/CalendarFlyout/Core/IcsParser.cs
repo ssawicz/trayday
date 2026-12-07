@@ -78,7 +78,7 @@ namespace CalendarFlyout.Core
 
         internal void ComputeDerived()
         {
-            CleanDescription = LinkExtractor.StripHtml(Description);
+            CleanDescription = TextSanitizer.Clean(LinkExtractor.StripHtml(Description), singleLine: false);
             JoinUrl = LinkExtractor.FindJoinUrl(Location, Url, Description);
             ParsedRule = RRule != null ? CalendarFlyout.Core.RRule.Parse(RRule) : null;
         }
@@ -148,7 +148,7 @@ namespace CalendarFlyout.Core
                 var top = stack.Count > 0 ? stack.Peek() : "";
                 if (top == "VCALENDAR")
                 {
-                    if (name == "X-WR-CALNAME") cal.CalendarName = Unescape(value);
+                    if (name == "X-WR-CALNAME") cal.CalendarName = TextSanitizer.Clean(Cap(Unescape(value), MaxShortText), singleLine: true);
                     else if (name == "X-WR-TIMEZONE") defaultZone = ResolveZone(value);
                     continue;
                 }
@@ -159,8 +159,8 @@ namespace CalendarFlyout.Core
                     switch (name)
                     {
                         case "UID": cur.Uid = Cap(value.Trim(), MaxShortText); break;
-                        case "SUMMARY": cur.Summary = Cap(Unescape(value), MaxShortText)!; break;
-                        case "LOCATION": cur.Location = Cap(Unescape(value), MaxShortText); break;
+                        case "SUMMARY": cur.Summary = TextSanitizer.Clean(Cap(Unescape(value), MaxShortText), singleLine: true)!; break;
+                        case "LOCATION": cur.Location = TextSanitizer.Clean(Cap(Unescape(value), MaxShortText), singleLine: true); break;
                         case "DESCRIPTION": cur.Description = Cap(Unescape(value), MaxDescription); break;
                         case "URL": cur.Url = Cap(value.Trim(), MaxUrlText); break;
                         case "STATUS": cur.Status = value.Trim().ToUpperInvariant(); break;
@@ -456,6 +456,7 @@ namespace CalendarFlyout.Core
                 Location = ev.Location,
                 Description = ev.CleanDescription,
                 JoinUrl = ev.JoinUrl,
+                JoinUrlFromText = ev.JoinUrl != null, // w .ics link zawsze pochodzi z tekstu
                 Uid = ev.Uid,
             });
         }

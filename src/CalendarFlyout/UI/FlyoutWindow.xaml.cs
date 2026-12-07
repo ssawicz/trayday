@@ -305,7 +305,7 @@ namespace CalendarFlyout.UI
                     Style = (Style)FindResource("FlatButton"),
                     Content = "Dołącz",
                     VerticalAlignment = VerticalAlignment.Center,
-                    ToolTip = HostOf(e.JoinUrl),
+                    ToolTip = JoinTooltip(e.JoinUrl, e.JoinUrlFromText),
                 };
                 join.SetResourceReference(ForegroundProperty, AccentText);
                 AutomationProperties.SetName(join, "Dołącz: " + e.Title);
@@ -377,11 +377,12 @@ namespace CalendarFlyout.UI
 
         private void OpenMeeting(string url)
         {
-            // drugi raz walidujemy – otwieramy tylko https na znanych hostach spotkań
-            if (!LinkExtractor.IsAllowedMeetingUrl(url)) return;
+            // drugi raz walidujemy – otwieramy tylko https na znanych hostach spotkań, w postaci znormalizowanej
+            var norm = LinkExtractor.NormalizeMeetingUrl(url);
+            if (norm == null) return;
             try
             {
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(norm) { UseShellExecute = true });
                 HideFlyout();
             }
             catch (Exception ex) { Win.ErrorLog.Write(ex); }
@@ -414,7 +415,13 @@ namespace CalendarFlyout.UI
             return e.End > e.Start ? $"{s}–{en}" : s;
         }
 
-        private static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;
+        /// <summary>Host i początek ścieżki (nie sam host), z dopiskiem, gdy link pochodzi z treści zaproszenia.</summary>
+        private static string JoinTooltip(string url, bool fromText)
+        {
+            var where = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host + u.AbsolutePath : url;
+            where = TextSanitizer.Clean(where, singleLine: true, max: 120) ?? "";
+            return fromText ? where + "\n(link z treści zaproszenia)" : where;
+        }
 
         private static readonly Dictionary<string, Brush> BrushCache = new();
 

@@ -292,7 +292,8 @@ namespace CalendarFlyout
                 details += " · " + e.CalendarName;
                 if (!string.IsNullOrWhiteSpace(e.Location) && !LinkExtractor.LooksLikeUrl(e.Location)) details += "\n" + e.Location;
                 if (e.JoinUrl != null) details += "\nSpotkanie online: przycisk „Dołącz” w kalendarzu";
-                _tray.ShowBalloon(e.Title, details, open);
+                // stały prefiks: tytuł wydarzenia od obcej osoby nie udaje komunikatu programu
+                _tray.ShowBalloon("Przypomnienie: " + e.Title, details, open);
                 return;
             }
             // kilka naraz: jedno powiadomienie z listą zamiast serii dymków

@@ -163,16 +163,20 @@ namespace CalendarFlyout.Core
             if (string.IsNullOrWhiteSpace(location)) location = null;
             var preview = Str(it, "bodyPreview");
 
-            var title = Str(it, "subject");
+            var title = TextSanitizer.Clean(Str(it, "subject"), singleLine: true);
+            // link z pól usługi (spotkanie Teams) ma pierwszeństwo przed linkiem z tekstu organizatora
+            var trusted = LinkExtractor.FindJoinUrl(joinUrl, Str(it, "onlineMeetingUrl"));
+            var fromText = trusted == null ? LinkExtractor.FindJoinUrl(location, preview) : null;
             return new CalEvent
             {
                 Title = string.IsNullOrWhiteSpace(title) ? "(bez tytułu)" : title,
                 Start = start,
                 End = end,
                 AllDay = allDay,
-                Location = location,
-                Description = string.IsNullOrWhiteSpace(preview) ? null : preview,
-                JoinUrl = LinkExtractor.FindJoinUrl(joinUrl, Str(it, "onlineMeetingUrl"), location, preview),
+                Location = TextSanitizer.Clean(location, singleLine: true),
+                Description = string.IsNullOrWhiteSpace(preview) ? null : TextSanitizer.Clean(preview, singleLine: false),
+                JoinUrl = trusted ?? fromText,
+                JoinUrlFromText = fromText != null,
                 Uid = Str(it, "id"),
             };
         }

@@ -330,6 +330,25 @@ SettingsSecrets.Apply(both, new LocalSecrets { GoogleRefreshToken = "NEW-RT" }, 
 Check("SEC-10: secrets.json ma pierwszeństwo przed starym formatem", both.Google!.ProtectedRefreshToken == "NEW-RT" && both.Google.ProtectedClient == "OLD-CLIENT");
 Check("SEC-10: plik bez sekretów -> pusta migracja", SettingsSecrets.ReadLegacy(prefsJson).IsEmpty && SettingsSecrets.ReadLegacy("nie json").IsEmpty);
 
+// SEC-08: link „Dołącz”
+Check("SEC-08: user@host odrzucony", LinkExtractor.FindJoinUrl("https://user@teams.microsoft.com/x") == null);
+Check("SEC-08: niestandardowy port odrzucony", LinkExtractor.FindJoinUrl("https://teams.microsoft.com:8443/x") == null);
+Check("SEC-08: subdomena Teams odrzucona", LinkExtractor.FindJoinUrl("https://evil.teams.microsoft.com/x") == null);
+Check("SEC-08: subdomena Zoom (konto firmy) przyjęta", LinkExtractor.FindJoinUrl("https://firma.zoom.us/j/1") != null);
+Check("SEC-08: link znormalizowany", LinkExtractor.NormalizeMeetingUrl("https://MEET.google.com/abc") == "https://meet.google.com/abc");
+Check("SEC-08: link z .ics oznaczony jako z tekstu", weekly[0].JoinUrlFromText);
+
+// SEC-09: znaki nowej linii, bidi i niewidoczne
+Check("SEC-09: jednoliniowy bez \\n, U+202E i U+200B", TextSanitizer.Clean("A\nB‮c​d", true) == "A Bcd", TextSanitizer.Clean("A\nB‮c​d", true));
+Check("SEC-09: wieloliniowy zachowuje \\n", TextSanitizer.Clean("x\ny", false) == "x\ny");
+const string family = "\U0001F468‍\U0001F469‍\U0001F467";
+Check("SEC-09: emoji z ZWJ nienaruszone", TextSanitizer.Clean(family, true) == family);
+var cutEmoji = TextSanitizer.Clean("ab\U0001F600cd", true, max: 4)!;
+Check("SEC-09: przycięcie bez rozcinania surogatów", cutEmoji == "ab…" && !char.IsHighSurrogate(cutEmoji[^2]), cutEmoji);
+var spoof = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Kal\\nendarz‮\r\nBEGIN:VEVENT\r\nUID:s\r\nDTSTART:20261110T090000Z\r\nSUMMARY:Spotkanie\\n09:00 · Praca\\nTrayDay: zaloguj się‮txt\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+var spoofEv = spoof.GetEvents(new DateTime(2026, 11, 10), new DateTime(2026, 11, 11)).Single();
+Check("SEC-09: tytuł z .ics bez nowych linii i U+202E", !spoofEv.Title.Contains('\n') && !spoofEv.Title.Contains('‮') && spoof.CalendarName == "Kal endarz", spoofEv.Title);
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 

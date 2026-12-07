@@ -207,15 +207,20 @@ namespace CalendarFlyout.Core
 
             var location = Str(it, "location");
             var description = Str(it, "description");
+            var title = TextSanitizer.Clean(Str(it, "summary"), singleLine: true);
+            // Meet i konferencja z pól usługi mają pierwszeństwo przed linkiem z tekstu organizatora
+            var trusted = LinkExtractor.FindJoinUrl(Str(it, "hangoutLink"), video);
+            var fromText = trusted == null ? LinkExtractor.FindJoinUrl(location, description) : null;
             return new CalEvent
             {
-                Title = string.IsNullOrWhiteSpace(Str(it, "summary")) ? "(bez tytułu)" : Str(it, "summary")!,
+                Title = string.IsNullOrWhiteSpace(title) ? "(bez tytułu)" : title,
                 Start = start,
                 End = end,
                 AllDay = allDay,
-                Location = location,
-                Description = LinkExtractor.StripHtml(description),
-                JoinUrl = LinkExtractor.FindJoinUrl(Str(it, "hangoutLink"), video, location, description),
+                Location = TextSanitizer.Clean(location, singleLine: true),
+                Description = TextSanitizer.Clean(LinkExtractor.StripHtml(description), singleLine: false),
+                JoinUrl = trusted ?? fromText,
+                JoinUrlFromText = fromText != null,
                 Uid = Str(it, "id"),
             };
         }

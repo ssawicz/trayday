@@ -17,6 +17,8 @@ namespace CalendarFlyout.Core
         public string? Location { get; init; }
         public string? Description { get; init; }
         public string? JoinUrl { get; init; }
+        /// <summary>Link do spotkania znaleziony w tekście wpisanym przez organizatora (miejsce, opis), a nie w polu usługi.</summary>
+        public bool JoinUrlFromText { get; init; }
         public string? Uid { get; init; }
 
         public string CalendarId { get; set; } = "";

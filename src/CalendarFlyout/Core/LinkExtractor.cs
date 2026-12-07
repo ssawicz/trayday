@@ -18,11 +18,15 @@ namespace CalendarFlyout.Core
 
         private static readonly Regex UrlRx = new(@"https://[^\s""'<>\)\]]+", RegexOptions.IgnoreCase | RegexOptions.Compiled, RxTimeout);
 
-        private static readonly string[] MeetingHosts =
+        /// <summary>Hosty przyjmowane tylko dokładnie (subdomeny nie należą do kont klientów).</summary>
+        private static readonly string[] ExactHosts =
         {
-            "teams.microsoft.com", "teams.live.com", "meet.google.com", "zoom.us",
-            "clickmeeting.com", "webex.com", "whereby.com", "meet.jit.si", "gotomeeting.com",
+            "teams.microsoft.com", "teams.live.com", "meet.google.com", "meet.jit.si",
+            "whereby.com", "gotomeeting.com", "global.gotomeeting.com",
         };
+
+        /// <summary>Serwisy, w których konto klienta ma własną subdomenę (np. firma.zoom.us).</summary>
+        private static readonly string[] TenantHosts = { "zoom.us", "webex.com", "clickmeeting.com" };
 
         public static string? FindJoinUrl(params string?[] texts)
         {
@@ -34,8 +38,8 @@ namespace CalendarFlyout.Core
                 {
                     foreach (Match m in UrlRx.Matches(decoded))
                     {
-                        var url = m.Value.TrimEnd('.', ',', ';', ':');
-                        if (IsAllowedMeetingUrl(url)) return url;
+                        var url = NormalizeMeetingUrl(m.Value.TrimEnd('.', ',', ';', ':'));
+                        if (url != null) return url;
                     }
                 }
                 catch (RegexMatchTimeoutException) { }
@@ -47,9 +51,15 @@ namespace CalendarFlyout.Core
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
             if (u.Scheme != Uri.UriSchemeHttps) return false;
+            if (!string.IsNullOrEmpty(u.UserInfo) || !u.IsDefaultPort) return false; // user@host, niestandardowy port
             var host = u.Host.ToLowerInvariant();
-            return MeetingHosts.Any(h => host == h || host.EndsWith("." + h, StringComparison.Ordinal));
+            return ExactHosts.Contains(host)
+                || TenantHosts.Any(h => host == h || host.EndsWith("." + h, StringComparison.Ordinal));
         }
+
+        /// <summary>Adres w postaci znormalizowanej (Uri.AbsoluteUri) albo null, gdy nie jest dozwolonym linkiem spotkania.</summary>
+        public static string? NormalizeMeetingUrl(string? url) =>
+            Uri.TryCreate(url, UriKind.Absolute, out var u) && IsAllowedMeetingUrl(u.AbsoluteUri) ? u.AbsoluteUri : null;
 
         public static bool LooksLikeUrl(string? s) =>
             !string.IsNullOrWhiteSpace(s) && (s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase));

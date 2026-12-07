@@ -121,6 +121,20 @@ Check("SEC-06: bieżąca generacja i zgodny stary token -> zapis",
 Check("SEC-06: bieżąca generacja, ale zapisany token już inny -> bez zapisu",
     !gen.TryRotate(g1, () => stored, "RT-B1", () => stored = "RT-X") && stored == "RT-B2");
 
+// --- SEC-08: link z onlineMeeting ma pierwszeństwo przed linkiem z tekstu organizatora
+using (var doc = System.Text.Json.JsonDocument.Parse("{\"id\":\"x\",\"subject\":\"S\",\"start\":{\"dateTime\":\"2026-11-13T11:00:00.0000000\"},\"end\":{\"dateTime\":\"2026-11-13T12:00:00.0000000\"}," +
+    "\"onlineMeeting\":{\"joinUrl\":\"https://teams.microsoft.com/l/meetup-join/ok\"},\"location\":{\"displayName\":\"https://firma.zoom.us/j/evil\"},\"bodyPreview\":\"\"}"))
+{
+    var ev = MicrosoftCalendarClient.ParseEvent(doc.RootElement)!;
+    Check("SEC-08: joinUrl z onlineMeeting, nie z location", ev.JoinUrl == "https://teams.microsoft.com/l/meetup-join/ok" && !ev.JoinUrlFromText, ev.JoinUrl);
+}
+using (var doc = System.Text.Json.JsonDocument.Parse("{\"id\":\"y\",\"subject\":\"S\",\"start\":{\"dateTime\":\"2026-11-13T11:00:00.0000000\"},\"end\":{\"dateTime\":\"2026-11-13T12:00:00.0000000\"}," +
+    "\"location\":{\"displayName\":\"https://firma.zoom.us/j/1\"},\"bodyPreview\":\"\"}"))
+{
+    var ev = MicrosoftCalendarClient.ParseEvent(doc.RootElement)!;
+    Check("SEC-08: link tylko w location -> oznaczony jako z tekstu", ev.JoinUrl == "https://firma.zoom.us/j/1" && ev.JoinUrlFromText, ev.JoinUrl);
+}
+
 // --- SEC-13: źródło po zmianie generacji nie odtwarza pamięci podręcznej
 var spy = new SpyCache();
 var stale = new AccountGeneration();

@@ -95,7 +95,7 @@ namespace CalendarFlyout.Core
                 foreach (var e in p.GetEvents(from, to))
                 {
                     e.CalendarId = s.Id;
-                    e.CalendarName = s.Name;
+                    e.CalendarName = TextSanitizer.Clean(s.Name, singleLine: true, max: 100) ?? "";
                     e.Color = s.Color;
                     all.Add(e);
                 }
