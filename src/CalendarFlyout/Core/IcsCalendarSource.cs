@@ -17,7 +17,12 @@ namespace CalendarFlyout.Core
     /// </summary>
     public sealed class IcsCalendarSource : ICalendarSource
     {
-        private const int MaxChars = 20 * 1024 * 1024;
+        /// <summary>Limit tekstu po dekompresji (normalny kalendarz ma od kilku KB do 1–2 MB).</summary>
+        internal const int MaxChars = 5 * 1024 * 1024;
+        internal const int MaxRedirects = 5;
+
+        /// <summary>Rozwiązywanie nazw dla sprawdzenia przekierowań (podmieniane w testach).</summary>
+        internal static Func<string, CancellationToken, Task<IPAddress[]>> ResolveHost = (h, ct) => Dns.GetHostAddressesAsync(h, ct);
         /// <summary>Twardy limit całego pobrania (HttpClient.Timeout przy ResponseHeadersRead obejmuje tylko nagłówki).</summary>
         internal static readonly TimeSpan DefaultTotalTimeout = TimeSpan.FromSeconds(60);
         private readonly TimeSpan _totalTimeout;
@@ -136,10 +141,34 @@ namespace CalendarFlyout.Core
             try { return _cache.Read(Id); } catch { return null; }
         }
 
+        /// <summary>
+        /// Pobranie z ręczną obsługą przekierowań (HttpClient dla ICS ma AllowAutoRedirect = false): tylko https,
+        /// najwyżej <see cref="MaxRedirects"/>, a z adresu publicznego nie wolno przejść na adres prywatny
+        /// ani lokalny (blind SSRF do sieci użytkownika). Adres wpisany przez użytkownika nie jest blokowany.
+        /// </summary>
         private async Task<string> DownloadAsync(string url, CancellationToken ct)
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            var current = new Uri(url);
+            bool startPublic = !await IsPrivateHostAsync(current, ct).ConfigureAwait(false);
+            for (int hop = 0; hop <= MaxRedirects; hop++)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, current);
+                using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                if ((int)resp.StatusCode is >= 300 and < 400 && resp.Headers.Location is Uri loc)
+                {
+                    var next = loc.IsAbsoluteUri ? loc : new Uri(current, loc);
+                    if (next.Scheme != Uri.UriSchemeHttps) throw new SourceException("przekierowanie poza https");
+                    if (startPublic && await IsPrivateHostAsync(next, ct).ConfigureAwait(false)) throw new SourceException("przekierowanie na adres lokalny");
+                    current = next;
+                    continue;
+                }
+                return await ReadBodyAsync(resp, ct).ConfigureAwait(false);
+            }
+            throw new SourceException("za dużo przekierowań");
+        }
+
+        private static async Task<string> ReadBodyAsync(HttpResponseMessage resp, CancellationToken ct)
+        {
             if (!resp.IsSuccessStatusCode) throw new SourceException($"HTTP {(int)resp.StatusCode}");
             if (resp.Content.Headers.ContentLength is long len && len > MaxChars * 2L) throw new SourceException("plik za duży");
 
@@ -148,15 +177,57 @@ namespace CalendarFlyout.Core
             var sb = new StringBuilder();
             var buf = new char[16384];
             int n;
+            bool headerChecked = false;
             while ((n = await reader.ReadAsync(buf.AsMemory(), ct).ConfigureAwait(false)) > 0)
             {
                 sb.Append(buf, 0, n);
+                // nagłówek sprawdzany od razu: duży plik, który nie jest iCal (np. HTML), nie jest buforowany w całości
+                if (!headerChecked && sb.Length >= 64)
+                {
+                    if (!LooksLikeIcs(sb.ToString(0, Math.Min(sb.Length, 512)))) throw new SourceException("to nie jest plik iCal");
+                    headerChecked = true;
+                }
                 if (sb.Length > MaxChars) throw new SourceException("plik za duży");
             }
             var text = sb.ToString();
-            if (!text.TrimStart('﻿', ' ', '\r', '\n', '\t').StartsWith("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase))
-                throw new SourceException("to nie jest plik iCal");
+            if (!headerChecked && !LooksLikeIcs(text)) throw new SourceException("to nie jest plik iCal");
             return text;
+        }
+
+        private static bool LooksLikeIcs(string s) =>
+            s.TrimStart('﻿', ' ', '\r', '\n', '\t').StartsWith("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Host lokalny albo w sieci prywatnej (po rozwiązaniu nazwy). Nieudane rozwiązanie = prywatny (ostrożnie).</summary>
+        internal static async Task<bool> IsPrivateHostAsync(Uri uri, CancellationToken ct)
+        {
+            if (uri.IsLoopback) return true;
+            IPAddress[] addrs;
+            if (IPAddress.TryParse(uri.DnsSafeHost, out var literal)) addrs = new[] { literal };
+            else
+            {
+                try { addrs = await ResolveHost(uri.DnsSafeHost, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception) { return true; }
+            }
+            return addrs.Length == 0 || addrs.Any(IsPrivateAddress);
+        }
+
+        internal static bool IsPrivateAddress(IPAddress a)
+        {
+            if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+            if (IPAddress.IsLoopback(a)) return true;
+            if (a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+            {
+                if (a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || a.Equals(IPAddress.IPv6Any)) return true;
+                var b6 = a.GetAddressBytes();
+                return (b6[0] & 0xFE) == 0xFC; // ULA fc00::/7
+            }
+            var b = a.GetAddressBytes();
+            return b[0] == 10 || b[0] == 127 || b[0] == 0
+                || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                || (b[0] == 192 && b[1] == 168)
+                || (b[0] == 169 && b[1] == 254)
+                || (b[0] == 100 && b[1] >= 64 && b[1] <= 127); // CGNAT 100.64/10
         }
 
         /// <summary>Opis błędu bez adresu URL (adres to sekret).</summary>

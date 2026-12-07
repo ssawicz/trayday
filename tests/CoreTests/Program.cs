@@ -15,6 +15,9 @@ void Check(string name, bool ok, string? info = null)
     if (!ok) fail++;
 }
 
+// testy nie zależą od DNS: nazwy hostów rozwiązują się na publiczny adres testowy, „intranet.example” na prywatny
+IcsCalendarSource.ResolveHost = (h, ct) => Task.FromResult(new[] { IPAddress.Parse(h == "intranet.example" ? "10.0.0.7" : "203.0.113.1") });
+
 const string ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Praca\r\nX-WR-TIMEZONE:Europe/Warsaw\r\n" +
 "BEGIN:VTIMEZONE\r\nTZID:Europe/Warsaw\r\nBEGIN:STANDARD\r\nDTSTART:19701025T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n" +
 // cotygodniowe pn+śr 10:00 Europe/Warsaw, przez zmianę czasu, z EXDATE i nadpisaniem
@@ -349,6 +352,42 @@ var spoof = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Kal\\nendarz‮\r
 var spoofEv = spoof.GetEvents(new DateTime(2026, 11, 10), new DateTime(2026, 11, 11)).Single();
 Check("SEC-09: tytuł z .ics bez nowych linii i U+202E", !spoofEv.Title.Contains('\n') && !spoofEv.Title.Contains('‮') && spoof.CalendarName == "Kal endarz", spoofEv.Title);
 
+// SEC-15: przekierowania ICS
+async Task<(string? err, RedirectHandler h)> LoadVia(string start, Func<Uri, HttpResponseMessage> respond)
+{
+    var h = new RedirectHandler(respond);
+    var s = new IcsCalendarSource("r", "R", "#000000", () => start, new MemCache(), new HttpClient(h));
+    await s.LoadAsync(CancellationToken.None);
+    return (s.LastError, h);
+}
+HttpResponseMessage Redirect(string to) { var r = new HttpResponseMessage(HttpStatusCode.Found); r.Headers.Location = new Uri(to, UriKind.RelativeOrAbsolute); return r; }
+HttpResponseMessage Ok() => new(HttpStatusCode.OK) { Content = new StringContent(ics) };
+var (e1, h1) = await LoadVia("https://203.0.113.10/cal.ics", u => u.Host == "203.0.113.10" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: publiczny -> 192.168.1.1 odrzucony bez żądania", e1 == "przekierowanie na adres lokalny" && !h1.Requested.Any(u => u.Host == "192.168.1.1"), e1);
+var (e1b, _) = await LoadVia("https://evil.example/cal.ics", u => u.Host == "evil.example" ? Redirect("https://intranet.example/admin") : Ok());
+Check("SEC-15: publiczny -> nazwa w sieci prywatnej odrzucona", e1b == "przekierowanie na adres lokalny", e1b);
+var (e1c, _) = await LoadVia("https://203.0.113.10/cal.ics", u => u.Host == "203.0.113.10" ? Redirect("https://localhost/x") : Ok());
+Check("SEC-15: publiczny -> localhost odrzucony", e1c == "przekierowanie na adres lokalny", e1c);
+var (e2, h2) = await LoadVia("https://203.0.113.10/cal.ics", u => u.Host == "203.0.113.10" ? Redirect("https://cdn.example/cal.ics") : Ok());
+Check("SEC-15: publiczny -> inny publiczny https działa", e2 == null && h2.Requested.Count == 2, e2);
+var (e2b, _) = await LoadVia("https://203.0.113.10/cal.ics", u => u.Host == "203.0.113.10" ? Redirect("http://cdn.example/cal.ics") : Ok());
+Check("SEC-15: przekierowanie na http odrzucone", e2b == "przekierowanie poza https", e2b);
+int hops = 0;
+var (e3, _) = await LoadVia("https://203.0.113.10/cal.ics", u => Redirect($"/r{++hops}"));
+Check("SEC-15: 6 przekierowań -> za dużo", e3 == "za dużo przekierowań", e3);
+var (e4, _) = await LoadVia("https://192.168.1.5/cal.ics", u => Ok());
+Check("SEC-15: adres prywatny wpisany przez użytkownika pobierany normalnie", e4 == null, e4);
+
+// SEC-16: wczesne sprawdzenie nagłówka i limit rozmiaru
+var htmlStream = new CountingStream(System.Text.Encoding.ASCII.GetBytes("<html>" + new string('x', 10 * 1024 * 1024)));
+var (e5, _) = await LoadVia("https://203.0.113.10/cal.ics", u => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(htmlStream) });
+Check("SEC-16: 10 MB HTML odrzucony po pierwszym buforze", e5 == "to nie jest plik iCal" && htmlStream.BytesRead < 64 * 1024, $"{e5}, {htmlStream.BytesRead} B");
+var (e6, _) = await LoadVia("https://203.0.113.10/cal.ics", u => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("﻿" + ics) });
+Check("SEC-16: ICS z BOM nadal się wczytuje", e6 == null, e6);
+var bigIcs = "BEGIN:VCALENDAR\r\n" + new string('X', IcsCalendarSource.MaxChars + 10);
+var (e7, _) = await LoadVia("https://203.0.113.10/cal.ics", u => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(bigIcs) });
+Check("SEC-16: plik > 5 MB znaków -> plik za duży", e7 == "plik za duży", e7);
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -429,4 +468,29 @@ class CountingSource : ICalendarSource
         Loads++;
         return Task.FromResult<IEventProvider>(IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ok\r\nDTSTART:20261110T090000Z\r\nSUMMARY:OK\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"));
     }
+}
+
+/// <summary>Zapisuje adresy żądań i odpowiada według funkcji (przekierowania SEC-15).</summary>
+class RedirectHandler : HttpMessageHandler
+{
+    private readonly Func<Uri, HttpResponseMessage> _respond;
+    public readonly List<Uri> Requested = new();
+    public RedirectHandler(Func<Uri, HttpResponseMessage> respond) => _respond = respond;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Requested.Add(request.RequestUri!);
+        return Task.FromResult(_respond(request.RequestUri!));
+    }
+}
+
+/// <summary>Strumień liczący przeczytane bajty (SEC-16).</summary>
+class CountingStream : System.IO.MemoryStream
+{
+    public long BytesRead;
+    public CountingStream(byte[] data) : base(data) { }
+    public override bool CanSeek => false; // bez Content-Length, jak odpowiedź chunked
+    public override int Read(byte[] buffer, int offset, int count) { var n = base.Read(buffer, offset, Math.Min(count, 4096)); BytesRead += n; return n; }
+    public override int Read(Span<byte> buffer) { var n = base.Read(buffer[..Math.Min(buffer.Length, 4096)]); BytesRead += n; return n; }
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) { var n = base.Read(buffer.Span[..Math.Min(buffer.Length, 4096)]); BytesRead += n; return ValueTask.FromResult(n); }
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
 }

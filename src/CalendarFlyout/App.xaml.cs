@@ -30,6 +30,8 @@ namespace CalendarFlyout
         private AppSettings _settings = null!;
         private DpapiFileCache _cache = null!;
         private HttpClient _http = null!;
+        /// <summary>Osobny klient dla adresów iCal: bez automatycznych przekierowań i ciasteczek (SEC-15).</summary>
+        private HttpClient _icsHttp = null!;
         private CalendarService _svc = null!;
         private FlyoutWindow _flyout = null!;
         private TrayIcon _tray = null!;
@@ -70,6 +72,7 @@ namespace CalendarFlyout
             TaskScheduler.UnobservedTaskException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.SetObserved(); };
 
             _http = CreateHttpClient();
+            _icsHttp = CreateIcsHttpClient();
 
             _store = new SettingsStore();
             _settings = _store.Load();
@@ -144,6 +147,25 @@ namespace CalendarFlyout
         }
 
         /// <summary>
+        /// Klient dla subskrypcji iCal. Przekierowania obsługuje IcsCalendarSource ręcznie (bez przejścia
+        /// z adresu publicznego na lokalny), a ciasteczka od obcych serwerów nie są zapamiętywane.
+        /// </summary>
+        private static HttpClient CreateIcsHttpClient()
+        {
+            var http = new HttpClient(new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+                ConnectTimeout = TimeSpan.FromSeconds(15),
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            })
+            { Timeout = TimeSpan.FromSeconds(30) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"TrayDay/{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Patch}");
+            return http;
+        }
+
+        /// <summary>
         /// Deinstalacja (SEC-14): unieważnia token Google, usuwa tokeny Google i Microsoft, dane klienta OAuth,
         /// tajne adresy iCal, pamięć podręczną i kopie ustawień. Preferencje (nazwy kalendarzy, kolory) zostają,
         /// jeśli użytkownik nie wybrał usunięcia ustawień.
@@ -179,7 +201,7 @@ namespace CalendarFlyout
                 {
                     var protectedUrl = c.ProtectedUrl; // odszyfrowanie dopiero w chwili pobierania
                     return (ICalendarSource)new IcsCalendarSource(c.Id, c.Name, c.Color,
-                        () => Dpapi.TryUnprotectString(protectedUrl), _cache, _http);
+                        () => Dpapi.TryUnprotectString(protectedUrl), _cache, _icsHttp);
                 });
             _svc.SetSources(ics.Concat(_google.CreateSources()).Concat(_microsoft.CreateSources()).ToList());
             _flyout?.SetCanAdd(_google.IsConnected && _google.WritableCalendars.Count > 0);
@@ -382,7 +404,7 @@ namespace CalendarFlyout
                 ShowTestReminder = ShowTestReminder,
                 Version = AppVersion.ToString(),
             };
-            _settingsWindow = new SettingsWindow(_settings, _store, _cache, _http, _google, _microsoft, actions);
+            _settingsWindow = new SettingsWindow(_settings, _store, _cache, _icsHttp, _google, _microsoft, actions);
             _settingsWindow.ShowPage(page);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
@@ -404,6 +426,7 @@ namespace CalendarFlyout
             if (_ownsMutex) { try { _mutex?.ReleaseMutex(); } catch { } }
             _mutex?.Dispose();
             _http?.Dispose();
+            _icsHttp?.Dispose();
             base.OnExit(e);
         }
     }
