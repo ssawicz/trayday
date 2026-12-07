@@ -19,8 +19,8 @@ void Check(string name, bool ok, string? info = null)
 }
 
 // --- client_secret.json
-var client = GoogleClientInfo.Parse("{\"installed\":{\"client_id\":\"123-abc.apps.googleusercontent.com\",\"client_secret\":\"GOCSPX-xyz\",\"redirect_uris\":[\"http://localhost\"]}}");
-Check("client json", client.ClientId == "123-abc.apps.googleusercontent.com" && client.ClientSecret == "GOCSPX-xyz");
+var client = GoogleClientInfo.Parse("{\"installed\":{\"client_id\":\"123-abc.apps.googleusercontent.com\",\"client_secret\":\"test-client-secret\",\"redirect_uris\":[\"http://localhost\"]}}");
+Check("client json", client.ClientId == "123-abc.apps.googleusercontent.com" && client.ClientSecret == "test-client-secret");
 bool webRejected = false; try { GoogleClientInfo.Parse("{\"web\":{\"client_id\":\"a.apps.googleusercontent.com\",\"client_secret\":\"b\"}}"); } catch (FormatException) { webRejected = true; }
 Check("klient web odrzucony", webRejected);
 
@@ -87,6 +87,67 @@ var src2 = new GoogleCalendarSource("ci@group.calendar.google.com", "Praca", "#D
 var p2 = await src2.LoadAsync(CancellationToken.None);
 Check("invalid_grant -> komunikat + dane z cache", src2.FromCache && src2.LastError!.Contains("połącz konto ponownie") && p2.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count == 3, src2.LastError);
 
+// SEC-07: wynik unieważnienia tokenu w Google
+async Task<bool> Revoke(HttpStatusCode code, string body) =>
+    await GoogleAuth.RevokeAsync(new HttpClient(new FixedHandler(code, body)), "RT-1", CancellationToken.None);
+Check("SEC-07: revoke 200 -> true", await Revoke(HttpStatusCode.OK, "{}"));
+Check("SEC-07: revoke 400 invalid_token -> true (już nieważny)", await Revoke(HttpStatusCode.BadRequest, "{\"error\":\"invalid_token\"}"));
+Check("SEC-07: revoke 503 -> false", !await Revoke(HttpStatusCode.ServiceUnavailable, ""));
+Check("SEC-07: revoke 400 inny błąd -> false", !await Revoke(HttpStatusCode.BadRequest, "{\"error\":\"invalid_request\"}"));
+
+// SEC-19: jedno nietypowe wydarzenie nie przerywa synchronizacji kalendarza
+const string oddEvents = "{\"items\":[" +
+    "{\"id\":\"ok\",\"summary\":\"Dobre\",\"start\":{\"dateTime\":\"2026-11-13T10:00:00+01:00\"},\"end\":{\"dateTime\":\"2026-11-13T11:00:00+01:00\"}}," +
+    "{\"id\":\"badDate\",\"summary\":\"Zła data\",\"start\":{\"date\":\"2026-13-45\"},\"end\":{\"date\":\"2026-13-46\"}}," +
+    "{\"id\":\"badStart\",\"summary\":\"Tekst\",\"start\":\"tekst\",\"end\":\"tekst\"}," +
+    "{\"id\":\"edge\",\"summary\":\"Koniec świata\",\"start\":{\"dateTime\":\"2026-11-13T10:00:00+01:00\"},\"end\":{\"dateTime\":\"9999-12-31T23:59:59-14:00\"}}," +
+    "42]}";
+var oddApi = new GoogleCalendarClient(new GoogleAuth(client, new HttpClient(new EventsHandler(oddEvents)), () => "RT-1"), new HttpClient(new EventsHandler(oddEvents)));
+List<CalEvent>? oddList = null;
+string? oddErr = null;
+try { oddList = await oddApi.ListEventsAsync("primary", new DateTime(2026, 11, 1), new DateTime(2026, 12, 1), CancellationToken.None); }
+catch (Exception ex) { oddErr = ex.GetType().Name + ": " + ex.Message; }
+Check("SEC-19: nietypowe elementy pominięte, poprawne zostaje", oddErr == null && oddList!.Count == 1 && oddList[0].Uid == "ok", oddErr ?? string.Join(",", oddList!.Select(e => e.Uid)));
+
+// SEC-13: źródło rozłączonego konta nie odtwarza pamięci podręcznej
+var spy = new SpyCache();
+await new GoogleCalendarSource("ci@group.calendar.google.com", "Praca", "#D50000", api, spy, () => false).LoadAsync(CancellationToken.None);
+Check("SEC-13: rozłączone konto -> brak zapisu cache, plik usunięty", spy.Writes == 0 && spy.Deletes == 1, $"zapisy={spy.Writes}, usunięcia={spy.Deletes}");
+
+// SEC-34: lista kalendarzy z nextPageToken w kółko kończy się po 10 stronach
+{
+    var loopBody = "{\"items\":[{\"id\":\"c1\",\"summary\":\"K\",\"accessRole\":\"reader\"}],\"nextPageToken\":\"same\"}";
+    var loopHandler = new CountingEventsHandler(loopBody);
+    var loopHttp = new HttpClient(loopHandler);
+    var loopApi = new GoogleCalendarClient(new GoogleAuth(client, loopHttp, () => "RT-1"), loopHttp);
+    var loopTask = loopApi.ListCalendarsAsync(CancellationToken.None);
+    var finished = await Task.WhenAny(loopTask, Task.Delay(10000)) == loopTask;
+    Check("SEC-34: ListCalendarsAsync kończy się po 10 stronach", finished && loopHandler.ApiCalls == GoogleCalendarClient.MaxCalendarListPages && loopTask.Result.Count == 10,
+        $"{finished} calls={loopHandler.ApiCalls}");
+}
+
+// SEC-32: dokładne sprawdzenie zakresu calendar.events
+{
+    var roStub = new GoogleStub { GrantedScope = "https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly" };
+    Exception? serr = null;
+    try
+    {
+        await GoogleAuth.AuthorizeInteractiveAsync(client, new HttpClient(roStub), url =>
+        {
+            _ = Task.Run(async () =>
+            {
+                var q = HttpUtility.ParseQueryString(new Uri(url).Query);
+                await RawGet(new Uri(q["redirect_uri"]!).Port, "/?code=GOODCODE&state=" + q["state"]);
+            });
+        }, new CancellationTokenSource(10000).Token);
+    }
+    catch (Exception ex) { serr = ex; }
+    Check("SEC-32: tylko calendar.events.readonly -> GoogleAuthException", serr is GoogleAuthException, serr?.GetType().Name + " " + serr?.Message);
+    bool okFull = true; try { GoogleAuth.RequireEventsScope("https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events"); } catch { okFull = false; }
+    bool badSub = false; try { GoogleAuth.RequireEventsScope("https://www.googleapis.com/auth/calendar.eventsX"); } catch (GoogleAuthException) { badSub = true; }
+    Check("SEC-32: pełny zakres przechodzi, podciąg nie", okFull && badSub);
+}
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -119,6 +180,7 @@ class GoogleStub : HttpMessageHandler
     public bool ExpireTokenOnce;
     public bool RevokedRefresh;
     private int _tokenNo;
+    public string GrantedScope = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 
     static HttpResponseMessage Json(string s, HttpStatusCode code = HttpStatusCode.OK) =>
         new(code) { Content = new StringContent(s, Encoding.UTF8, "application/json") };
@@ -133,7 +195,7 @@ class GoogleStub : HttpMessageHandler
             if (dict["grant_type"] == "authorization_code")
             {
                 LastTokenForm = dict;
-                return Json("{\"access_token\":\"AT-0\",\"expires_in\":3599,\"refresh_token\":\"RT-1\",\"scope\":\"https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly\"}");
+                return Json("{\"access_token\":\"AT-0\",\"expires_in\":3599,\"refresh_token\":\"RT-1\",\"scope\":\"" + GrantedScope + "\"}");
             }
             if (RevokedRefresh) return Json("{\"error\":\"invalid_grant\",\"error_description\":\"Token has been expired or revoked.\"}", HttpStatusCode.BadRequest);
             TokenRefreshes++;
@@ -168,5 +230,48 @@ class GoogleStub : HttpMessageHandler
             return Json("{\"id\":\"new\"}");
         }
         return Json("{}", HttpStatusCode.NotFound);
+    }
+}
+
+/// <summary>Atrapa pamięci podręcznej licząca zapisy i usunięcia.</summary>
+class SpyCache : ITextCache
+{
+    public int Writes, Deletes;
+    public string? Read(string key) => null;
+    public void Write(string key, string text) => Writes++;
+    public void Delete(string key) => Deletes++;
+}
+
+/// <summary>Zawsze ta sama odpowiedź (np. endpoint revoke).</summary>
+class FixedHandler : HttpMessageHandler
+{
+    private readonly HttpStatusCode _code;
+    private readonly string _body;
+    public FixedHandler(HttpStatusCode code, string body) { _code = code; _body = body; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(_code) { Content = new StringContent(_body, Encoding.UTF8, "application/json") });
+}
+
+/// <summary>Token i jedna stała odpowiedź z listą wydarzeń (SEC-19).</summary>
+class EventsHandler : HttpMessageHandler
+{
+    private readonly string _events;
+    public EventsHandler(string events) => _events = events;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(r.RequestUri!.Host == "oauth2.googleapis.com" ? "{\"access_token\":\"AT\",\"expires_in\":3599}" : _events, Encoding.UTF8, "application/json"),
+        });
+}
+
+/// <summary>EventsHandler, który liczy zapytania do API kalendarza (SEC-34).</summary>
+class CountingEventsHandler : EventsHandler
+{
+    public int ApiCalls;
+    public CountingEventsHandler(string events) : base(events) { }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+    {
+        if (r.RequestUri!.Host != "oauth2.googleapis.com") Interlocked.Increment(ref ApiCalls);
+        return base.SendAsync(r, ct);
     }
 }

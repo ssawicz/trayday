@@ -1,0 +1,5 @@
+root = true
+
+[*.cs]
+# P/Invoke bez DefaultDllImportSearchPaths (SEC-25)
+dotnet_diagnostic.CA5392.severity = error

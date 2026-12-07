@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -22,13 +23,20 @@ namespace CalendarFlyout.Core
 
         public int Port { get; }
 
-        private OAuthLoopback(bool alsoIpv6)
+        /// <summary>Ile razy szukamy portu wolnego jednocześnie na 127.0.0.1 i ::1.</summary>
+        internal const int MaxAttempts = 30;
+
+        /// <param name="portForAttempt">Tylko dla testów: port do próby nr N (0 = wybiera system).</param>
+        internal OAuthLoopback(bool alsoIpv6, Func<int, int>? portForAttempt = null)
         {
-            // Ten sam port na 127.0.0.1 i ::1. Gdy na IPv6 jest zajęty (rzadkie), próbujemy inny.
+            // Ten sam port na 127.0.0.1 i ::1. Gdy na IPv6 jest zajęty, próbujemy inny port. Nie przechodzimy
+            // po cichu na sam IPv4: przeglądarka otwierająca http://localhost mogłaby wysłać kod do obcego
+            // procesu nasłuchującego na [::1] pod tym portem (SEC-21).
             for (int attempt = 0; ; attempt++)
             {
-                var v4 = new TcpListener(IPAddress.Loopback, 0);
-                v4.Start();
+                var v4 = new TcpListener(IPAddress.Loopback, portForAttempt?.Invoke(attempt) ?? 0) { ExclusiveAddressUse = true };
+                try { v4.Start(); }
+                catch (SocketException ex) when (portForAttempt != null && ex.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt + 1 < MaxAttempts) { continue; }
                 int port = ((IPEndPoint)v4.LocalEndpoint).Port;
                 if (!alsoIpv6 || !Socket.OSSupportsIPv6)
                 {
@@ -38,23 +46,30 @@ namespace CalendarFlyout.Core
                 }
                 try
                 {
-                    var v6 = new TcpListener(IPAddress.IPv6Loopback, port);
+                    var v6 = new TcpListener(IPAddress.IPv6Loopback, port) { ExclusiveAddressUse = true };
                     v6.Start();
                     _listeners.Add(v4);
                     _listeners.Add(v6);
                     Port = port;
                     return;
                 }
-                catch (SocketException) when (attempt < 5)
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressNotAvailable)
                 {
-                    v4.Stop();
-                }
-                catch (SocketException)
-                {
-                    // bez IPv6 też zadziała, jeśli przeglądarka wybierze 127.0.0.1
+                    // w systemie nie ma adresu ::1, więc nikt inny też na nim nie nasłuchuje
                     _listeners.Add(v4);
                     Port = port;
                     return;
+                }
+                catch (SocketException ex) when (ex.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied)
+                {
+                    v4.Stop();
+                    if (attempt + 1 >= MaxAttempts)
+                        throw new IOException("Nie udało się otworzyć lokalnego portu logowania (IPv4 i IPv6).", ex);
+                }
+                catch
+                {
+                    v4.Stop();
+                    throw;
                 }
             }
         }
@@ -63,70 +78,110 @@ namespace CalendarFlyout.Core
         public static OAuthLoopback StartIpv4() => new(alsoIpv6: false);
 
         /// <summary>127.0.0.1 i ::1 na tym samym porcie (Microsoft wymaga adresu http://localhost).</summary>
+        /// <exception cref="IOException">Nie ma portu wolnego na obu adresach.</exception>
         public static OAuthLoopback StartDualStack() => new(alsoIpv6: true);
+
+        /// <summary>Ile połączeń obsługujemy naraz. Kolejne są od razu zamykane.</summary>
+        private const int MaxConcurrent = 8;
 
         /// <summary>
         /// Czeka na przekierowanie z kodem. Ignoruje żądania bez parametrów (np. favicon) i ze złym state.
         /// Błąd zwrócony przez serwer logowania zamienia na wyjątek z <paramref name="onError"/>.
+        /// Połączenia są obsługiwane równolegle i niezależnie: bezczynne, zerwane albo błędne połączenie
+        /// (np. innego procesu albo „preconnect” przeglądarki) nie kończy logowania (SEC-20).
+        /// Po otrzymaniu kodu nasłuch jest od razu zamykany.
         /// </summary>
         public async Task<string> WaitForCodeAsync(string expectedState, string successMessage,
             Func<string, string?, Exception> onError, CancellationToken ct)
         {
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var pending = _listeners.ToDictionary(l => l, l => l.AcceptTcpClientAsync(stop.Token).AsTask());
+            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var slots = new SemaphoreSlim(MaxConcurrent); // bez Dispose: obsługa połączenia może skończyć się później
+            using var reg = stop.Token.Register(() => result.TrySetCanceled(ct.IsCancellationRequested ? ct : stop.Token));
+            var loops = _listeners.Select(AcceptLoopAsync).ToArray();
             try
             {
-                while (true)
-                {
-                    var done = await Task.WhenAny(pending.Values).ConfigureAwait(false);
-                    var listener = pending.First(p => p.Value == done).Key;
-                    using var tcp = await done.ConfigureAwait(false);
-                    pending[listener] = listener.AcceptTcpClientAsync(stop.Token).AsTask();
-
-                    using var stream = tcp.GetStream();
-                    var requestLine = await ReadRequestLineAsync(stream, ct).ConfigureAwait(false);
-
-                    // "GET /?code=...&state=... HTTP/1.1"
-                    var parts = requestLine.Split(' ');
-                    if (parts.Length < 2 || parts[0] != "GET")
-                    {
-                        await RespondAsync(stream, 400, "Nieprawidłowe żądanie.", ct).ConfigureAwait(false);
-                        continue;
-                    }
-                    var target = parts[1];
-                    var qIdx = target.IndexOf('?');
-                    if (qIdx < 0)
-                    {
-                        await RespondAsync(stream, 404, "", ct).ConfigureAwait(false); // np. /favicon.ico
-                        continue;
-                    }
-                    var q = HttpUtility.ParseQueryString(target[(qIdx + 1)..]);
-                    if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(q["state"] ?? ""), Encoding.ASCII.GetBytes(expectedState)))
-                    {
-                        await RespondAsync(stream, 400, "Niezgodny parametr state. Zamknij to okno i spróbuj ponownie.", ct).ConfigureAwait(false);
-                        continue;
-                    }
-                    if (q["error"] is { } error)
-                    {
-                        await RespondAsync(stream, 200, "Logowanie nie powiodło się. Możesz zamknąć to okno i wrócić do programu.", ct).ConfigureAwait(false);
-                        throw onError(error, q["error_description"]);
-                    }
-                    var code = q["code"];
-                    if (string.IsNullOrEmpty(code))
-                    {
-                        await RespondAsync(stream, 400, "Brak kodu autoryzacji.", ct).ConfigureAwait(false);
-                        continue;
-                    }
-                    await RespondAsync(stream, 200, successMessage, ct).ConfigureAwait(false);
-                    return code;
-                }
+                return await result.Task.ConfigureAwait(false);
             }
             finally
             {
                 stop.Cancel();
-                // pozostałe oczekiwania na połączenie kończą się anulowaniem; ich wyjątków nikt nie potrzebuje
-                foreach (var t in pending.Values) _ = t.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                foreach (var l in _listeners) l.Stop(); // nie czekamy na Dispose po wymianie kodu na tokeny
+                try { await Task.WhenAll(loops).ConfigureAwait(false); } catch { }
             }
+
+            async Task AcceptLoopAsync(TcpListener l)
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    TcpClient tcp;
+                    try { tcp = await l.AcceptTcpClientAsync(stop.Token).ConfigureAwait(false); }
+                    catch (Exception) when (stop.IsCancellationRequested) { return; }
+                    catch (SocketException) { continue; }
+                    catch (ObjectDisposedException) { return; }
+                    if (!slots.Wait(0)) { tcp.Dispose(); continue; }
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            using (tcp)
+                            {
+                                var code = await HandleOneAsync(tcp, expectedState, successMessage, onError, stop.Token).ConfigureAwait(false);
+                                if (code != null) result.TrySetResult(code);
+                            }
+                        }
+                        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { } // limit czasu na jedno połączenie
+                        catch (IOException) { }
+                        catch (SocketException) { }
+                        catch (ObjectDisposedException) { }
+                        catch (Exception ex) when (!stop.IsCancellationRequested) { result.TrySetException(ex); } // wyjątek z onError po poprawnym state
+                        catch (Exception) { }
+                        finally { slots.Release(); }
+                    });
+                }
+            }
+        }
+
+        /// <summary>Obsługuje jedno połączenie. Zwraca kod albo null, gdy żądanie trzeba pominąć.</summary>
+        private static async Task<string?> HandleOneAsync(TcpClient tcp, string expectedState, string successMessage,
+            Func<string, string?, Exception> onError, CancellationToken ct)
+        {
+            using var stream = tcp.GetStream();
+            var requestLine = await ReadRequestLineAsync(stream, ct).ConfigureAwait(false);
+
+            // "GET /?code=...&state=... HTTP/1.1"
+            var parts = requestLine.Split(' ');
+            if (parts.Length < 2 || parts[0] != "GET")
+            {
+                await RespondAsync(stream, 400, "Nieprawidłowe żądanie.", ct).ConfigureAwait(false);
+                return null;
+            }
+            var target = parts[1];
+            var qIdx = target.IndexOf('?');
+            if (qIdx < 0)
+            {
+                await RespondAsync(stream, 404, "", ct).ConfigureAwait(false); // np. /favicon.ico
+                return null;
+            }
+            var q = HttpUtility.ParseQueryString(target[(qIdx + 1)..]);
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(q["state"] ?? ""), Encoding.ASCII.GetBytes(expectedState)))
+            {
+                await RespondAsync(stream, 400, "Niezgodny parametr state. Zamknij to okno i spróbuj ponownie.", ct).ConfigureAwait(false);
+                return null;
+            }
+            if (q["error"] is { } error)
+            {
+                await RespondAsync(stream, 200, "Logowanie nie powiodło się. Możesz zamknąć to okno i wrócić do programu.", ct).ConfigureAwait(false);
+                throw onError(error, q["error_description"]);
+            }
+            var code = q["code"];
+            if (string.IsNullOrEmpty(code))
+            {
+                await RespondAsync(stream, 400, "Brak kodu autoryzacji.", ct).ConfigureAwait(false);
+                return null;
+            }
+            await RespondAsync(stream, 200, successMessage, ct).ConfigureAwait(false);
+            return code;
         }
 
         public void Dispose()
@@ -150,7 +205,7 @@ namespace CalendarFlyout.Core
             var buf = new byte[8192];
             int total = 0;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
             while (total < buf.Length)
             {
                 int n = await stream.ReadAsync(buf.AsMemory(total, buf.Length - total), timeout.Token).ConfigureAwait(false);

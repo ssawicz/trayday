@@ -11,12 +11,16 @@ namespace CalendarFlyout.Core
 {
     /// <summary>
     /// Sprawdza, czy na GitHubie jest nowsze wydanie. Tylko informacja: niczego nie pobiera ani nie instaluje.
-    /// Do API wysyłane jest samo zapytanie o listę wydań, bez żadnych danych z programu.
+    /// Zapytanie o listę wydań zawiera tylko nazwę i numer wersji programu w nagłówku User-Agent
+    /// (GitHub API wymaga tego nagłówka).
     /// </summary>
     public static class UpdateCheck
     {
         public const string Repo = "ssawicz/trayday";
-        public const string ReleasesApi = "https://api.github.com/repos/" + Repo + "/releases?per_page=30";
+        public const string ReleasesApi = "https://api.github.com/repos/" + Repo + "/releases?per_page=10";
+
+        /// <summary>Największa odpowiedź API, liczona po dekompresji (SEC-34).</summary>
+        internal const int MaxBytes = 2_000_000;
         public const string ReleasesUrl = "https://github.com/" + Repo + "/releases";
         public const string ProjectUrl = "https://github.com/" + Repo;
 
@@ -107,15 +111,25 @@ namespace CalendarFlyout.Core
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, ReleasesApi);
             req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            // numer wersji tylko tutaj, nie we wspólnym kliencie (SEC-37)
+            if (Parse(current) is { } cv) req.Headers.UserAgent.ParseAdd($"TrayDay/{cv.Major}.{cv.Minor}.{cv.Patch}");
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(15));
             using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             res.EnsureSuccessStatusCode();
-            // odpowiedź z listą 30 wydań to kilkadziesiąt KB; limit chroni przed nieoczekiwanie dużą treścią
-            if (res.Content.Headers.ContentLength is > 2_000_000) throw new FormatException("Odpowiedź API jest za duża.");
-            var json = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            if (json.Length > 2_000_000) throw new FormatException("Odpowiedź API jest za duża.");
-            return NewerVersion(current, json);
+            // Lista 10 wydań to kilkanaście KB. Limit liczony na odczytanych bajtach, bo przy odpowiedzi
+            // chunked albo skompresowanej Content-Length nie mówi, ile danych przyjdzie (SEC-34).
+            if (res.Content.Headers.ContentLength is > MaxBytes) throw new FormatException("Odpowiedź API jest za duża.");
+            await using var s = await res.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
+            using var ms = new System.IO.MemoryStream();
+            var buf = new byte[16384];
+            int n;
+            while ((n = await s.ReadAsync(buf, cts.Token).ConfigureAwait(false)) > 0)
+            {
+                ms.Write(buf, 0, n);
+                if (ms.Length > MaxBytes) throw new FormatException("Odpowiedź API jest za duża.");
+            }
+            return NewerVersion(current, System.Text.Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length));
         }
     }
 }

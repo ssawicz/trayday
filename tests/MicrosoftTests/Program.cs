@@ -65,7 +65,8 @@ Check("zgoda administratora: komunikat", consentMsg?.Contains("zgody administrat
 
 // --- odświeżanie: Microsoft wymienia refresh token, nowy musi zostać zapisany
 string storedRefresh = "RT-1";
-var auth = new MicrosoftAuth(ClientId, http, () => storedRefresh, r => storedRefresh = r);
+var rotated = new List<(string Old, string New)>();
+var auth = new MicrosoftAuth(ClientId, http, () => storedRefresh, (o, r) => { rotated.Add((o, r)); storedRefresh = r; });
 var api = new MicrosoftCalendarClient(auth, http);
 var cals = await api.ListCalendarsAsync(CancellationToken.None);
 Check("odświeżenie: nowy refresh token zapisany", storedRefresh == "RT-2", storedRefresh);
@@ -95,12 +96,60 @@ var src = new MicrosoftCalendarSource("AAMk=/x", "Kalendarz", "#0078D4", api, ca
 var p = await src.LoadAsync(CancellationToken.None);
 Check("źródło Microsoft", src.LastError == null && src.Id == "m:AAMk=/x" && p.GetEvents(new DateTime(2026, 11, 13), new DateTime(2026, 11, 14)).Count == 1);
 var deadHttp = new HttpClient(new MsStub { RevokedRefresh = true });
-var deadAuth = new MicrosoftAuth(ClientId, deadHttp, () => "RT-1", _ => { });
+var deadAuth = new MicrosoftAuth(ClientId, deadHttp, () => "RT-1", (_, _) => { });
 var src2 = new MicrosoftCalendarSource("AAMk=/x", "Kalendarz", "#0078D4", new MicrosoftCalendarClient(deadAuth, deadHttp), cache);
 var p2 = await src2.LoadAsync(CancellationToken.None);
 Check("invalid_grant -> komunikat + dane z pamięci", src2.FromCache && src2.LastError!.Contains("połącz konto ponownie") && p2.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count == 3, src2.LastError);
 
 Check("id_token: zły format -> brak nazwy", MicrosoftAuth.AccountNameFromIdToken("abc") == null && MicrosoftAuth.AccountNameFromIdToken("a.!!!.c") == null);
+
+// --- SEC-06: callback rotacji dostaje parę (stary, nowy); zapis tylko z bieżącej generacji konta
+Check("SEC-06: callback rotacji z parą (stary, nowy)",
+    rotated.Count >= 1 && rotated[0] == ("RT-1", "RT-2") && rotated.Zip(rotated.Skip(1)).All(p => p.Second.Old == p.First.New), string.Join(",", rotated));
+var gen = new AccountGeneration();
+string stored = "RT-1";
+int g0 = gen.Current;
+gen.Change(() => stored = ""); // „Rozłącz”
+Check("SEC-06: po rozłączeniu stara generacja nie zapisuje tokenu",
+    !gen.TryRotate(g0, () => stored, "RT-1", () => stored = "RT-2") && stored == "");
+gen.Change(() => stored = "RT-B1"); // zalogowanie innym kontem
+int g1 = gen.Current;
+Check("SEC-06: token starego konta nie nadpisuje nowego",
+    !gen.TryRotate(g0, () => stored, "RT-1", () => stored = "RT-A2") && stored == "RT-B1");
+Check("SEC-06: bieżąca generacja i zgodny stary token -> zapis",
+    gen.TryRotate(g1, () => stored, "RT-B1", () => stored = "RT-B2") && stored == "RT-B2");
+Check("SEC-06: bieżąca generacja, ale zapisany token już inny -> bez zapisu",
+    !gen.TryRotate(g1, () => stored, "RT-B1", () => stored = "RT-X") && stored == "RT-B2");
+
+// --- SEC-08: link z onlineMeeting ma pierwszeństwo przed linkiem z tekstu organizatora
+using (var doc = System.Text.Json.JsonDocument.Parse("{\"id\":\"x\",\"subject\":\"S\",\"start\":{\"dateTime\":\"2026-11-13T11:00:00.0000000\"},\"end\":{\"dateTime\":\"2026-11-13T12:00:00.0000000\"}," +
+    "\"onlineMeeting\":{\"joinUrl\":\"https://teams.microsoft.com/l/meetup-join/ok\"},\"location\":{\"displayName\":\"https://firma.zoom.us/j/evil\"},\"bodyPreview\":\"\"}"))
+{
+    var ev = MicrosoftCalendarClient.ParseEvent(doc.RootElement)!;
+    Check("SEC-08: joinUrl z onlineMeeting, nie z location", ev.JoinUrl == "https://teams.microsoft.com/l/meetup-join/ok" && !ev.JoinUrlFromText, ev.JoinUrl);
+}
+using (var doc = System.Text.Json.JsonDocument.Parse("{\"id\":\"y\",\"subject\":\"S\",\"start\":{\"dateTime\":\"2026-11-13T11:00:00.0000000\"},\"end\":{\"dateTime\":\"2026-11-13T12:00:00.0000000\"}," +
+    "\"location\":{\"displayName\":\"https://firma.zoom.us/j/1\"},\"bodyPreview\":\"\"}"))
+{
+    var ev = MicrosoftCalendarClient.ParseEvent(doc.RootElement)!;
+    Check("SEC-08: link tylko w location -> oznaczony jako z tekstu", ev.JoinUrl == "https://firma.zoom.us/j/1" && ev.JoinUrlFromText, ev.JoinUrl);
+}
+
+// --- SEC-13: źródło po zmianie generacji nie odtwarza pamięci podręcznej
+var spy = new SpyCache();
+var stale = new AccountGeneration();
+var staleSrc = new MicrosoftCalendarSource("AAMk=/x", "Kalendarz", "#0078D4", api, spy, () => false);
+await staleSrc.LoadAsync(CancellationToken.None);
+Check("SEC-13: rozłączone konto -> brak zapisu cache, plik usunięty", spy.Writes == 0 && spy.Deletes == 1, $"zapisy={spy.Writes}, usunięcia={spy.Deletes}");
+var liveSpy = new SpyCache();
+await new MicrosoftCalendarSource("AAMk=/x", "Kalendarz", "#0078D4", api, liveSpy, stale.Snapshot()).LoadAsync(CancellationToken.None);
+Check("SEC-13: bieżące konto -> cache zapisany", liveSpy.Writes == 1 && liveSpy.Deletes == 0);
+
+// SEC-31: typ konta z tid w id_tokenie i strona odbierania zgody
+Check("SEC-31: tid kont prywatnych -> personal", MicrosoftAuth.IsPersonalFromIdToken(MsStub.IdToken("{\"tid\":\"9188040d-6c67-4c5b-b112-36a304b66dad\"}")) == true);
+Check("SEC-31: inny tid -> work", MicrosoftAuth.IsPersonalFromIdToken(MsStub.IdToken("{\"tid\":\"72f988bf-86f1-41af-91ab-2d7cd011db47\"}")) == false);
+Check("SEC-31: brak tid / zły token -> nieznany", MicrosoftAuth.IsPersonalFromIdToken(MsStub.IdToken("{\"name\":\"x\"}")) == null && MicrosoftAuth.IsPersonalFromIdToken("abc") == null);
+Check("SEC-31: strony zgody", MicrosoftAuth.ConsentPageUrl(true) == "https://account.live.com/consent/Manage" && MicrosoftAuth.ConsentPageUrl(false) == "https://myapps.microsoft.com" && MicrosoftAuth.ConsentPageUrl(null) == null);
 
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
@@ -139,7 +188,8 @@ class MsStub : HttpMessageHandler
     static HttpResponseMessage Json(string s, HttpStatusCode code = HttpStatusCode.OK) =>
         new(code) { Content = new StringContent(s, Encoding.UTF8, "application/json") };
 
-    static string IdToken(string json) =>
+    // gitleaks:allow - atrapa id_token z alg none (SEC-40)
+    internal static string IdToken(string json) =>
         "eyJhbGciOiJub25lIn0." + Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".sig";
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
@@ -193,4 +243,13 @@ class MsStub : HttpMessageHandler
         }
         return Json("{}", HttpStatusCode.NotFound);
     }
+}
+
+/// <summary>Atrapa pamięci podręcznej licząca zapisy i usunięcia.</summary>
+class SpyCache : ITextCache
+{
+    public int Writes, Deletes;
+    public string? Read(string key) => null;
+    public void Write(string key, string text) => Writes++;
+    public void Delete(string key) => Deletes++;
 }

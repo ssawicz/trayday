@@ -107,14 +107,31 @@ namespace CalendarFlyout.UI
                 "Żeby całkiem odebrać aplikacji dostęp, usuń ją też na stronie konta Microsoft (aplikacje z dostępem do konta).",
                 "Rozłącz konto", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) return;
+            var consentUrl = MicrosoftAuth.ConsentPageUrl(_microsoft.IsPersonal); // przed Disconnect, który kasuje typ konta
+            bool done = false;
             try
             {
                 _microsoft.Disconnect();
                 MsOk("Rozłączono.");
+                done = true;
                 await _onChanged();
             }
             catch (Exception ex) { ErrorLog.Write(ex); MsFail("Błąd rozłączania."); }
             finally { RenderMicrosoft(); }
+            if (!done) return;
+            // Microsoft nie pozwala aplikacji desktopowej unieważnić tokenu: dostęp odbiera się na stronie konta (SEC-31).
+            if (consentUrl != null)
+            {
+                if (MessageBox.Show(this, "Otworzyć stronę konta Microsoft, aby odebrać aplikacji dostęp?", "Odbierz dostęp",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    App.OpenUrl(consentUrl);
+            }
+            else
+            {
+                MessageBox.Show(this, "Dostęp aplikacji odbierzesz na stronie konta Microsoft: " + MicrosoftAuth.PersonalConsentUrl +
+                    " (konto prywatne) albo " + MicrosoftAuth.WorkConsentUrl + " (konto służbowe lub szkolne).",
+                    "Odbierz dostęp", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
 
         private void SetMsBusy(bool busy)

@@ -6,3 +6,6 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Nowe wydanie akcji czeka tydzień, zanim Dependabot je zaproponuje (SEC-39).
+    cooldown:
+      default-days: 7

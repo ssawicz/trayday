@@ -1,10 +1,15 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CalendarFlyout.Core;
 using Microsoft.Win32;
+
+// Biblioteki systemowe (user32, kernel32, crypt32) tylko z System32, nie z katalogu programu (SEC-25).
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace CalendarFlyout.Win
 {
@@ -32,7 +37,9 @@ namespace CalendarFlyout.Win
 
     /// <summary>
     /// DPAPI (CryptProtectData) przez P/Invoke – szyfrowanie kluczem konta Windows bieżącego użytkownika.
-    /// Inny użytkownik ani inny komputer nie odczyta zaszyfrowanych danych.
+    /// Inny użytkownik ani inny komputer nie odczyta zaszyfrowanych danych. To nie chroni przed złośliwym
+    /// programem działającym na tym samym koncie: odszyfruje dane tak samo jak TrayDay (entropia jest stała
+    /// i jawna; jej zmiana nic by nie dała, SEC-31).
     /// </summary>
     internal static class Dpapi
     {
@@ -60,13 +67,25 @@ namespace CalendarFlyout.Win
         public static byte[] Protect(byte[] data) => Run(data, protect: true);
         public static byte[] Unprotect(byte[] data) => Run(data, protect: false);
 
-        public static string ProtectString(string s) => Convert.ToBase64String(Protect(Encoding.UTF8.GetBytes(s)));
+        // Pośrednie tablice z jawnym tekstem są zerowane (stringi .NET nie dają się wyczyścić) (SEC-31).
+        public static string ProtectString(string s)
+        {
+            var bytes = Encoding.UTF8.GetBytes(s);
+            try { return Convert.ToBase64String(Protect(bytes)); }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
+        }
 
         public static string? TryUnprotectString(string? b64)
         {
             if (string.IsNullOrEmpty(b64)) return null;
-            try { return Encoding.UTF8.GetString(Unprotect(Convert.FromBase64String(b64))); }
+            byte[]? plain = null;
+            try
+            {
+                plain = Unprotect(Convert.FromBase64String(b64));
+                return Encoding.UTF8.GetString(plain);
+            }
             catch { return null; }
+            finally { if (plain != null) CryptographicOperations.ZeroMemory(plain); }
         }
 
         private static byte[] Run(byte[] data, bool protect)
@@ -129,10 +148,31 @@ namespace CalendarFlyout.Win
     /// <summary>Cache plików .ics zaszyfrowany DPAPI (%LOCALAPPDATA%\CalendarFlyout\cache).</summary>
     internal sealed class DpapiFileCache : ITextCache
     {
-        private static string PathFor(string key)
+        /// <summary>
+        /// Nazwa pliku bez jawnych identyfikatorów (np. adresu e-mail kalendarza Google): prefiks źródła
+        /// („g_” Google, „m_” Microsoft, „x_” iCal) i skrót SHA-256 klucza.
+        /// </summary>
+        internal static string FileNameFor(string key)
         {
-            foreach (var c in Path.GetInvalidFileNameChars()) key = key.Replace(c, '_');
-            return Path.Combine(AppPaths.Cache, key + ".bin");
+            var prefix = key.Length > 1 && key[1] == ':' && char.IsAsciiLetterLower(key[0]) ? key[..1] + "_" : "x_";
+            var h = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)), 0, 16);
+            return prefix + h + ".bin";
+        }
+
+        private static string PathFor(string key) => Path.Combine(AppPaths.Cache, FileNameFor(key));
+
+        private static readonly Regex CurrentName = new(@"^[a-z]_[0-9A-F]{32}\.bin$", RegexOptions.CultureInvariant);
+
+        /// <summary>Usuwa pliki ze starymi nazwami (jawny klucz); pamięć podręczna odbuduje się przy odświeżeniu.</summary>
+        public static void RemoveLegacyFiles()
+        {
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(AppPaths.Cache, "*.bin"))
+                    if (!CurrentName.IsMatch(Path.GetFileName(f)))
+                        try { File.Delete(f); } catch { }
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
         }
 
         public string? Read(string key)
@@ -155,39 +195,164 @@ namespace CalendarFlyout.Win
         {
             try { File.Delete(PathFor(key)); } catch { }
         }
-    }
 
-    /// <summary>Ustawienia w %APPDATA%\CalendarFlyout\settings.json (adresy iCal tylko zaszyfrowane).</summary>
-    internal sealed class SettingsStore
-    {
-        private static readonly JsonSerializerOptions Opts = new() { WriteIndented = true };
-        private string FilePath => Path.Combine(AppPaths.Roaming, "settings.json");
-
-        public AppSettings Load()
+        /// <summary>Usuwa wszystkie pliki jednego źródła (np. 'm' = Microsoft), także kalendarzy spoza bieżącej listy.</summary>
+        public void DeleteSource(char prefix)
         {
             try
             {
-                if (File.Exists(FilePath))
-                    return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Opts) ?? new AppSettings();
+                foreach (var f in Directory.EnumerateFiles(AppPaths.Cache, prefix + "_*.bin"))
+                    try { File.Delete(f); } catch { }
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
+        }
+    }
+
+    /// <summary>
+    /// Preferencje w %APPDATA%\CalendarFlyout\settings.json (profil Roaming, bez sekretów), a sekrety
+    /// (zaszyfrowane DPAPI tokeny, dane klienta OAuth, adresy iCal) w %LOCALAPPDATA%\CalendarFlyout\secrets.json.
+    /// </summary>
+    internal sealed class SettingsStore
+    {
+        private static readonly JsonSerializerOptions Opts = new() { WriteIndented = true };
+        /// <summary>Większy plik ustawień jest traktowany jak uszkodzony (normalnie ma kilka KB).</summary>
+        private const long MaxFileBytes = 8 * 1024 * 1024;
+        private string FilePath => Path.Combine(AppPaths.Roaming, "settings.json");
+        private string BackupPath => FilePath + ".bak";
+        private string SecretsPath => Path.Combine(AppPaths.Local, "secrets.json");
+
+        /// <summary>
+        /// Odczyt pliku ustawień i kopii .bak się nie udał. Automatyczne zapisy są wtedy pomijane,
+        /// żeby puste ustawienia nie nadpisały pliku; dopiero zmiana zrobiona przez użytkownika go zastępuje.
+        /// </summary>
+        public bool LoadFailed { get; private set; }
+        /// <summary>Ustawienia wczytano z kopii .bak, bo settings.json był uszkodzony.</summary>
+        public bool RestoredFromBackup { get; private set; }
+        /// <summary>Kopia uszkodzonego pliku (settings.json.broken-data), gdy powstała.</summary>
+        public string? BrokenCopyPath { get; private set; }
+
+        public AppSettings Load()
+        {
+            var s = LoadPreferences(out var raw);
+            var secrets = LoadSecrets();
+            // wersje do 1.3.0 trzymały sekrety w settings.json (Roaming): przenosimy je do secrets.json
+            var legacy = raw != null ? SettingsSecrets.ReadLegacy(raw) : new LocalSecrets();
+            SettingsSecrets.Apply(s, secrets, legacy);
+            SafeColor.NormalizeAll(s); // kolory z pliku przed jakimkolwiek renderem (SEC-36)
+            if (!legacy.IsEmpty && !LoadFailed)
+            {
+                try
+                {
+                    Save(s);        // najpierw secrets.json, potem settings.json bez pól Protected*
+                    PurgeBackups(); // kopie .bak/.broken w Roaming mają jeszcze stare sekrety
+                }
+                catch (Exception ex) { ErrorLog.Write(ex); }
+            }
+            return s;
+        }
+
+        private AppSettings LoadPreferences(out string? raw)
+        {
+            raw = null;
+            if (!File.Exists(FilePath)) return new AppSettings();
+            if (TryRead(FilePath, out AppSettings? s, out raw)) return s!;
+
+            // uszkodzony plik: kopia bez nadpisywania poprzednich, potem próba kopii zapasowej
+            try
+            {
+                var broken = $"{FilePath}.broken-{DateTime.Now:yyyyMMddHHmmss}";
+                if (!File.Exists(broken)) File.Copy(FilePath, broken);
+                BrokenCopyPath = broken;
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
+
+            if (File.Exists(BackupPath) && TryRead(BackupPath, out AppSettings? bak, out raw))
+            {
+                RestoredFromBackup = true;
+                return bak!;
+            }
+            raw = null;
+            LoadFailed = true;
+            return new AppSettings();
+        }
+
+        private LocalSecrets LoadSecrets()
+        {
+            if (File.Exists(SecretsPath) && TryRead(SecretsPath, out LocalSecrets? s, out _)) return s!;
+            if (File.Exists(SecretsPath + ".bak") && TryRead(SecretsPath + ".bak", out LocalSecrets? bak, out _)) return bak!;
+            return new LocalSecrets();
+        }
+
+        private static bool TryRead<T>(string path, out T? value, out string? raw) where T : class
+        {
+            value = null;
+            raw = null;
+            try
+            {
+                if (new FileInfo(path).Length > MaxFileBytes) throw new InvalidDataException("plik ustawień jest za duży");
+                raw = File.ReadAllText(path);
+                value = JsonSerializer.Deserialize<T>(raw, Opts) ?? throw new InvalidDataException("pusty plik ustawień");
+                return true;
             }
             catch (Exception ex)
             {
                 ErrorLog.Write(ex);
-                try { File.Copy(FilePath, FilePath + ".broken", overwrite: true); } catch { }
+                raw = null;
+                return false;
             }
-            return new AppSettings();
         }
 
-        // Zapis bywa wołany także z wątku w tle (nowy refresh token Microsoft), więc jeden zapis naraz.
+        // Zapis rotowanego tokenu Microsoft idzie przez wątek UI (MicrosoftHub), blokada to obrona w głąb.
         private static readonly object SaveLock = new();
 
-        public void Save(AppSettings s)
+        /// <summary>Zapis po zmianie zrobionej przez użytkownika: zastępuje też plik, którego nie dało się wczytać.</summary>
+        public void Save(AppSettings s) => Save(s, force: true);
+
+        /// <summary>Zapis automatyczny (przypomnienia, nowy token): pomijany, gdy odczyt ustawień się nie udał.</summary>
+        public void SaveIfLoaded(AppSettings s) => Save(s, force: false);
+
+        private void Save(AppSettings s, bool force)
         {
             lock (SaveLock)
             {
-                var tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(s, Opts), Encoding.UTF8);
-                File.Move(tmp, FilePath, overwrite: true);
+                if (LoadFailed && !force) return;
+                // sekrety najpierw: przerwany zapis nigdy nie gubi tokenów (stary settings.json je jeszcze ma)
+                WriteDurable(SecretsPath, SettingsSecrets.Extract(s));
+                WriteDurable(FilePath, s);
+                LoadFailed = false;
+            }
+        }
+
+        /// <summary>Trwały zapis: po zaniku zasilania plik jest stary albo nowy, nigdy pusty.</summary>
+        private static void WriteDurable<T>(string path, T value)
+        {
+            var tmp = path + ".tmp";
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                JsonSerializer.Serialize(fs, value, Opts);
+                fs.Flush(flushToDisk: true);
+            }
+            if (File.Exists(path)) File.Replace(tmp, path, path + ".bak", ignoreMetadataErrors: true);
+            else File.Move(tmp, path);
+        }
+
+        /// <summary>
+        /// Usuwa kopie ustawień i sekretów (.bak, .tmp, .broken*), w których mogą zostać zaszyfrowane tokeny
+        /// i adresy. Wołane po „Rozłącz”, po usunięciu kalendarza i po migracji, po udanym zapisie.
+        /// </summary>
+        public void PurgeBackups()
+        {
+            lock (SaveLock)
+            {
+                var targets = new[]
+                {
+                    (Dir: AppPaths.Roaming, Pattern: "settings.json.bak"), (AppPaths.Roaming, "settings.json.tmp"), (AppPaths.Roaming, "settings.json.broken*"),
+                    (AppPaths.Local, "secrets.json.bak"), (AppPaths.Local, "secrets.json.tmp"),
+                };
+                foreach (var (dir, pattern) in targets)
+                    foreach (var f in Directory.EnumerateFiles(dir, pattern))
+                        try { File.Delete(f); } catch (Exception ex) { ErrorLog.Write(ex); }
+                BrokenCopyPath = null;
             }
         }
     }
@@ -222,7 +387,14 @@ namespace CalendarFlyout.Win
             {
                 var p = Path.Combine(AppPaths.Local, "error.log");
                 if (File.Exists(p) && new FileInfo(p).Length > 1_000_000) File.Delete(p);
-                File.AppendAllText(p, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex.StackTrace}{Environment.NewLine}{Environment.NewLine}");
+                var sb = new StringBuilder();
+                sb.Append($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex.StackTrace}{Environment.NewLine}");
+                // przyczyny: tylko typ i komunikat (SEC-26)
+                int depth = 0;
+                for (var inner = ex.InnerException; inner != null && depth < 5; inner = inner.InnerException, depth++)
+                    sb.Append($"  <- {inner.GetType().FullName}: {inner.Message}{Environment.NewLine}");
+                sb.Append(Environment.NewLine);
+                File.AppendAllText(p, sb.ToString());
             }
             catch { }
         }

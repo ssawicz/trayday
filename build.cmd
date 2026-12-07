@@ -10,11 +10,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem Tryb selfcontained: natywne DLL WPF zostaja obok exe w dist, nie sa wypakowywane do TEMP - SEC-24.
+rem Przenosi sie caly folder dist, nie sam exe.
 set MODE=%1
 if /i "%MODE%"=="selfcontained" (
     echo Buduje wersje samodzielna ^(bez wymaganego .NET na komputerze, ok. 70 MB^)...
     dotnet publish src\CalendarFlyout\CalendarFlyout.csproj -c Release -r win-x64 --self-contained true ^
-        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true ^
+        -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true ^
         -o dist
 ) else (
     echo Buduje wersje lekka ^(wymaga .NET 10 Desktop Runtime, ktory instaluje sie razem z SDK^)...

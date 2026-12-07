@@ -38,7 +38,8 @@ namespace CalendarFlyout.Core
                     case "UNTIL": r.Until = val; break;
                     case "BYDAY":
                         foreach (var d in val.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                            if (TryParseByDay(d.Trim(), out var bd) && bd.Item1 is >= -53 and <= 53 && !r.ByDay.Contains(bd)) r.ByDay.Add(bd);
+                            // ordinal liczony w obrębie miesiąca: |n| > 5 nigdy nie trafia, a mnożyłby pracę
+                            if (TryParseByDay(d.Trim(), out var bd) && bd.Item1 is >= -5 and <= 5 && !r.ByDay.Contains(bd)) r.ByDay.Add(bd);
                         break;
                     case "BYMONTHDAY": AddList(r.ByMonthDay, val, 31); break;
                     case "BYMONTH": AddList(r.ByMonth, val, 12, allowNegative: false); break;
@@ -84,16 +85,26 @@ namespace CalendarFlyout.Core
             return true;
         }
 
-        /// <summary>Kolejne wystąpienia (czas „ścienny” w strefie DTSTART), rosnąco, z uwzględnieniem COUNT.</summary>
-        public IEnumerable<DateTime> Occurrences(DateTime start)
+        public bool IsSupported => Freq is "DAILY" or "WEEKLY" or "MONTHLY" or "YEARLY";
+
+        /// <summary>
+        /// Kolejne wystąpienia (czas „ścienny” w strefie DTSTART), rosnąco, z uwzględnieniem COUNT.
+        /// Kończy się, gdy początek okresu przekroczy <paramref name="stopAfterWall"/> (także gdy reguła
+        /// nic nie generuje) albo gdy wyczerpie się wspólny <paramref name="budget"/> pracy.
+        /// </summary>
+        public IEnumerable<DateTime> Occurrences(DateTime start, DateTime? stopAfterWall = null, WorkBudget? budget = null)
         {
+            if (!IsSupported) yield break; // np. HOURLY: nie krążymy po pustych okresach
             var time = start.TimeOfDay;
             int produced = 0;
             for (int k = 0; k < MaxPeriods; k++)
             {
                 List<DateTime> days;
-                try { days = Candidates(k, start); }
+                DateTime periodStart;
+                try { days = Candidates(k, start, out periodStart); }
                 catch (ArgumentOutOfRangeException) { yield break; } // poza zakresem DateTime
+                if (stopAfterWall != null && periodStart > stopAfterWall.Value) yield break;
+                if (budget != null && !budget.Spend(1 + days.Count)) yield break;
 
                 days.Sort();
                 if (BySetPos.Count > 0) days = ApplySetPos(days);
@@ -123,14 +134,16 @@ namespace CalendarFlyout.Core
 
         private static int MondayIndex(DayOfWeek d) => ((int)d + 6) % 7;
 
-        private List<DateTime> Candidates(int k, DateTime start)
+        private List<DateTime> Candidates(int k, DateTime start, out DateTime periodStart)
         {
             var list = new List<DateTime>();
+            periodStart = start.Date;
             switch (Freq)
             {
                 case "DAILY":
                 {
                     var d = start.Date.AddDays((long)k * Interval);
+                    periodStart = d;
                     if (ByMonth.Count > 0 && !ByMonth.Contains(d.Month)) break;
                     if (ByMonthDay.Count > 0 && !MatchesMonthDay(d)) break;
                     if (ByDay.Count > 0 && !ByDay.Any(b => b.Day == d.DayOfWeek)) break;
@@ -140,6 +153,7 @@ namespace CalendarFlyout.Core
                 case "WEEKLY":
                 {
                     var weekStart = start.Date.AddDays(-MondayIndex(start.DayOfWeek)).AddDays(7L * k * Interval);
+                    periodStart = weekStart;
                     var dows = ByDay.Count > 0 ? ByDay.Select(b => b.Day).Distinct() : new[] { start.DayOfWeek };
                     foreach (var dow in dows)
                     {
@@ -152,6 +166,7 @@ namespace CalendarFlyout.Core
                 case "MONTHLY":
                 {
                     var m = new DateTime(start.Year, start.Month, 1).AddMonths(k * Interval);
+                    periodStart = m;
                     if (ByMonth.Count > 0 && !ByMonth.Contains(m.Month)) break;
                     list.AddRange(DaysInMonth(m, start.Day));
                     break;
@@ -160,6 +175,7 @@ namespace CalendarFlyout.Core
                 {
                     int y = start.Year + k * Interval;
                     if (y > 9998) throw new ArgumentOutOfRangeException(nameof(k));
+                    periodStart = new DateTime(y, 1, 1);
                     var months = ByMonth.Count > 0 ? ByMonth : new List<int> { start.Month };
                     foreach (var mo in months.Where(x => x is >= 1 and <= 12))
                         list.AddRange(DaysInMonth(new DateTime(y, mo, 1), start.Day));
@@ -193,9 +209,13 @@ namespace CalendarFlyout.Core
             }
             else if (ByDay.Count > 0)
             {
+                // listy dni tygodnia budowane raz na miesiąc, nie dla każdego wpisu BYDAY
+                var byDow = new List<DateTime>[7];
+                for (int i = 0; i < 7; i++) byDow[i] = new List<DateTime>(5);
+                for (int i = 0; i < dim; i++) { var d = firstOfMonth.AddDays(i); byDow[(int)d.DayOfWeek].Add(d); }
                 foreach (var (ord, dow) in ByDay)
                 {
-                    var all = Enumerable.Range(0, dim).Select(i => firstOfMonth.AddDays(i)).Where(d => d.DayOfWeek == dow).ToList();
+                    var all = byDow[(int)dow];
                     if (ord == 0) res.AddRange(all);
                     else if (ord > 0 && ord <= all.Count) res.Add(all[ord - 1]);
                     else if (ord < 0 && -ord <= all.Count) res.Add(all[all.Count + ord]);
@@ -206,6 +226,20 @@ namespace CalendarFlyout.Core
                 res.Add(firstOfMonth.AddDays(defaultDay - 1));
             }
             return res.Distinct();
+        }
+    }
+
+    /// <summary>Wspólny limit pracy przy rozwijaniu reguł w jednym wywołaniu GetEvents.</summary>
+    public sealed class WorkBudget
+    {
+        public long Left { get; private set; }
+        public WorkBudget(long units) => Left = units;
+        public bool Exhausted => Left <= 0;
+        public bool Spend(long units)
+        {
+            if (Left <= 0) return false;
+            Left -= units;
+            return true;
         }
     }
 }

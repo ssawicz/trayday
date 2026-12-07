@@ -17,8 +17,6 @@ namespace CalendarFlyout
 {
     public partial class App : Application
     {
-        private const string InstanceName = @"Local\CalendarFlyout.Instance";
-        private const string ShowEventName = @"Local\CalendarFlyout.Show";
         private const uint VK_K = 0x4B;
 
         private Mutex? _mutex;
@@ -30,6 +28,8 @@ namespace CalendarFlyout
         private AppSettings _settings = null!;
         private DpapiFileCache _cache = null!;
         private HttpClient _http = null!;
+        /// <summary>Osobny klient dla adresów iCal: bez automatycznych przekierowań i ciasteczek (SEC-15).</summary>
+        private HttpClient _icsHttp = null!;
         private CalendarService _svc = null!;
         private FlyoutWindow _flyout = null!;
         private TrayIcon _tray = null!;
@@ -41,15 +41,57 @@ namespace CalendarFlyout
         private GoogleHub _google = null!;
         private MicrosoftHub _microsoft = null!;
 
+        /// <summary>Wywołanie z deinstalatora: unieważnij i usuń sekrety, bez ikony i okien.</summary>
+        internal const string PurgeSecretsSwitch = "--purge-secrets";
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
 
-            // jedna instancja; druga tylko prosi pierwszą o pokazanie okna
-            _mutex = new Mutex(true, InstanceName, out _ownsMutex);
-            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+            // Handlery przed czymkolwiek, co może rzucić: inaczej błąd przy starcie kończy proces bez wpisu w error.log (SEC-26).
+            AppDomain.CurrentDomain.UnhandledException += (_, ex) => { if (ex.ExceptionObject is Exception err) ErrorLog.Write(err); };
+            DispatcherUnhandledException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.Handled = true; };
+            TaskScheduler.UnobservedTaskException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.SetObserved(); };
+
+            if (e.Args.Any(a => string.Equals(a, PurgeSecretsSwitch, StringComparison.OrdinalIgnoreCase)))
+            {
+                _ = PurgeSecretsAndExitAsync();
+                return;
+            }
+
+            // Program przetwarza zaproszenia i pliki iCal od obcych osób, więc nie działa z pełnym tokenem
+            // administratora (np. uruchomiony przez instalator „Jako administrator”) (SEC-23).
+            if (IsElevated())
+            {
+                MessageBox.Show("Uruchom TrayDay bez uprawnień administratora (zwykłym dwuklikiem albo z menu Start).",
+                    "TrayDay", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown(1);
+                return;
+            }
+
+            // Jedna instancja; druga tylko prosi pierwszą o pokazanie okna. Nazwy z SID użytkownika, żeby obiekt
+            // o stałej nazwie, założony przez inny proces lub konto w tej sesji, nie blokował programu (SEC-26).
+            var (instanceName, showEventName) = InstanceObjectNames();
+            try
+            {
+                _mutex = new Mutex(true, instanceName, out _ownsMutex);
+                _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, showEventName);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException or System.IO.IOException)
+            {
+                ErrorLog.Write(ex);
+                StartupBlocked();
+                return;
+            }
             if (!_ownsMutex)
             {
+                if (!OtherInstanceRunning())
+                {
+                    // mutex trzyma ktoś inny niż TrayDay: nie kończymy się po cichu
+                    ErrorLog.Write(new InvalidOperationException("Obiekt pojedynczej instancji jest zajęty, a TrayDay nie działa w tej sesji."));
+                    StartupBlocked();
+                    return;
+                }
                 _showEvent.Set();
                 Shutdown();
                 return;
@@ -57,22 +99,13 @@ namespace CalendarFlyout
             _showWait = ThreadPool.RegisterWaitForSingleObject(_showEvent,
                 (_, _) => Dispatcher.BeginInvoke(new Action(() => _flyout.ShowFlyout())), null, -1, false);
 
-            DispatcherUnhandledException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.Handled = true; };
-            TaskScheduler.UnobservedTaskException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.SetObserved(); };
-
-            _http = new HttpClient(new SocketsHttpHandler
-            {
-                AllowAutoRedirect = true,           // https -> http nie jest śledzone przez .NET
-                MaxAutomaticRedirections = 5,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-                AutomaticDecompression = System.Net.DecompressionMethods.All,
-            })
-            { Timeout = TimeSpan.FromSeconds(30) };
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd($"TrayDay/{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Patch}");
+            _http = CreateHttpClient();
+            _icsHttp = CreateIcsHttpClient();
 
             _store = new SettingsStore();
             _settings = _store.Load();
             _cache = new DpapiFileCache();
+            DpapiFileCache.RemoveLegacyFiles();
             _svc = new CalendarService();
             _google = new GoogleHub(_settings, _store, _http, _cache);
             _microsoft = new MicrosoftHub(_settings, _store, _http, _cache);
@@ -90,12 +123,21 @@ namespace CalendarFlyout
             _tray.MenuRequested += ShowTrayMenu;
             _iconDay = DateTime.Today;
 
-            // przypomnienia działają od pierwszego uruchomienia tej wersji; wcześniejszych terminów nie nadrabiamy
-            if (_settings.RemindersSince == null)
+            // przypomnienia działają od pierwszego uruchomienia tej wersji; wcześniejszych terminów nie nadrabiamy.
+            // Stare klucze (jawny UID/tytuł, dowolna długość) są usuwane; RemindersSince = teraz, żeby
+            // pokazane już przypomnienia nie wróciły pod nowym kluczem.
+            bool droppedLegacy = ReminderPlanner.DropLegacyKeys(_settings.ShownReminders);
+            if (_settings.RemindersSince == null || droppedLegacy)
             {
                 _settings.RemindersSince = DateTime.Now;
-                try { _store.Save(_settings); } catch (Exception ex) { ErrorLog.Write(ex); }
+                try { _store.SaveIfLoaded(_settings); } catch (Exception ex) { ErrorLog.Write(ex); }
             }
+            if (_store.LoadFailed)
+                _tray.ShowBalloon("Nie udało się wczytać ustawień",
+                    "Plik ustawień jest uszkodzony i nie został nadpisany." + (_store.BrokenCopyPath != null ? " Kopia: " + _store.BrokenCopyPath : ""));
+            else if (_store.RestoredFromBackup)
+                _tray.ShowBalloon("Ustawienia wczytane z kopii zapasowej",
+                    "Plik ustawień był uszkodzony, więc program użył ostatniej kopii. Ostatnia zmiana mogła zostać utracona.");
 
             _hotkey = new HotkeyManager(_flyout);
             _hotkey.Pressed += () => _flyout.Toggle();
@@ -117,6 +159,75 @@ namespace CalendarFlyout
             if (_settings.Calendars.Count == 0 && !_google.IsConnected && !_microsoft.IsConnected) OpenSettings();
         }
 
+        private static HttpClient CreateHttpClient()
+        {
+            // Google, Microsoft, endpointy tokenów i GitHub (SEC-34): bez ciasteczek, mało przekierowań,
+            // ograniczony bufor odpowiedzi (64 MB mieści stronę 2500 wydarzeń Google).
+            var http = new HttpClient(new SocketsHttpHandler
+            {
+                UseCookies = false,
+                AllowAutoRedirect = true,           // https -> http nie jest śledzone przez .NET
+                MaxAutomaticRedirections = 3,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+                ConnectTimeout = TimeSpan.FromSeconds(15),
+                AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate | System.Net.DecompressionMethods.Brotli,
+            })
+            { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 64L * 1024 * 1024 };
+            // Bez numeru wersji (SEC-37); wersję dostaje tylko zapytanie o aktualizacje (UpdateCheck).
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("TrayDay");
+            return http;
+        }
+
+        /// <summary>
+        /// Klient dla subskrypcji iCal. Przekierowania obsługuje IcsCalendarSource ręcznie (bez przejścia
+        /// z adresu publicznego na lokalny), a ciasteczka od obcych serwerów nie są zapamiętywane.
+        /// ConnectCallback łączy się tylko z adresem, który sam sprawdził (bez DNS rebinding).
+        /// </summary>
+        private static HttpClient CreateIcsHttpClient()
+        {
+            var http = new HttpClient(new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                ConnectCallback = IcsCalendarSource.ConnectAsync,
+                UseCookies = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+                ConnectTimeout = TimeSpan.FromSeconds(15),
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            })
+            { Timeout = TimeSpan.FromSeconds(30) };
+            // Serwer kalendarza nie dowiaduje się, którą wersję programu ma subskrybent (SEC-37).
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("TrayDay");
+            return http;
+        }
+
+        /// <summary>
+        /// Deinstalacja (SEC-14): unieważnia token Google, usuwa tokeny Google i Microsoft, dane klienta OAuth,
+        /// tajne adresy iCal, pamięć podręczną i kopie ustawień. Preferencje (nazwy kalendarzy, kolory) zostają,
+        /// jeśli użytkownik nie wybrał usunięcia ustawień.
+        /// </summary>
+        private async Task PurgeSecretsAndExitAsync()
+        {
+            try
+            {
+                using var http = CreateHttpClient();
+                var store = new SettingsStore();
+                var settings = store.Load();
+                var cache = new DpapiFileCache();
+                if (!store.LoadFailed)
+                {
+                    try { await new GoogleHub(settings, store, http, cache).DisconnectAsync(); } catch (Exception ex) { ErrorLog.Write(ex); }
+                    try { new MicrosoftHub(settings, store, http, cache).Disconnect(); } catch (Exception ex) { ErrorLog.Write(ex); }
+                    if (settings.Google != null) settings.Google.ProtectedClient = "";
+                    foreach (var c in settings.Calendars) c.ProtectedUrl = "";
+                    store.Save(settings);
+                }
+                store.PurgeBackups();
+                try { System.IO.Directory.Delete(AppPaths.Cache, recursive: true); } catch (Exception ex) { ErrorLog.Write(ex); }
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
+            finally { Shutdown(); }
+        }
+
         private void ApplySources()
         {
             var ics = _settings.Calendars
@@ -125,7 +236,7 @@ namespace CalendarFlyout
                 {
                     var protectedUrl = c.ProtectedUrl; // odszyfrowanie dopiero w chwili pobierania
                     return (ICalendarSource)new IcsCalendarSource(c.Id, c.Name, c.Color,
-                        () => Dpapi.TryUnprotectString(protectedUrl), _cache, _http);
+                        () => Dpapi.TryUnprotectString(protectedUrl), _cache, _icsHttp);
                 });
             _svc.SetSources(ics.Concat(_google.CreateSources()).Concat(_microsoft.CreateSources()).ToList());
             _flyout?.SetCanAdd(_google.IsConnected && _google.WritableCalendars.Count > 0);
@@ -204,26 +315,22 @@ namespace CalendarFlyout
                 var shown = new HashSet<string>(_settings.ShownReminders);
                 var due = ReminderPlanner.Due(events, now, s, shown, _settings.RemindersSince);
                 if (due.Count == 0) return;
+                // zbiorczy dymek najwyżej co 15 minut; zaległe przypomnienia nie są gubione, tylko czekają
+                if (due.Count > 1 && now - _lastReminderBalloon < TimeSpan.FromMinutes(15)) return;
+                _lastReminderBalloon = now;
 
                 _settings.ShownReminders.AddRange(due.Select(d => d.Key));
                 PruneShownReminders(now);
-                _store.Save(_settings);
+                _store.SaveIfLoaded(_settings);
                 ShowReminders(due, now);
             }
             catch (Exception ex) { ErrorLog.Write(ex); }
         }
 
+        private DateTime _lastReminderBalloon = DateTime.MinValue;
+
         /// <summary>Usuwa klucze wydarzeń, które już minęły (klucz zawiera początek wydarzenia yyyyMMddHHmm).</summary>
-        private void PruneShownReminders(DateTime now)
-        {
-            var cutoff = now.AddDays(-2).ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
-            _settings.ShownReminders.RemoveAll(k =>
-            {
-                var parts = k.Split('|');
-                return parts.Length >= 3 && string.CompareOrdinal(parts[^2], cutoff) < 0;
-            });
-            if (_settings.ShownReminders.Count > 1000) _settings.ShownReminders.RemoveRange(0, _settings.ShownReminders.Count - 1000);
-        }
+        private void PruneShownReminders(DateTime now) => ReminderPlanner.Prune(_settings.ShownReminders, now);
 
         private void ShowReminders(IReadOnlyList<DueReminder> due, DateTime now)
         {
@@ -237,7 +344,8 @@ namespace CalendarFlyout
                 details += " · " + e.CalendarName;
                 if (!string.IsNullOrWhiteSpace(e.Location) && !LinkExtractor.LooksLikeUrl(e.Location)) details += "\n" + e.Location;
                 if (e.JoinUrl != null) details += "\nSpotkanie online: przycisk „Dołącz” w kalendarzu";
-                _tray.ShowBalloon(e.Title, details, open);
+                // stały prefiks: tytuł wydarzenia od obcej osoby nie udaje komunikatu programu
+                _tray.ShowBalloon("Przypomnienie: " + e.Title, details, open);
                 return;
             }
             // kilka naraz: jedno powiadomienie z listą zamiast serii dymków
@@ -326,11 +434,50 @@ namespace CalendarFlyout
                 ShowTestReminder = ShowTestReminder,
                 Version = AppVersion.ToString(),
             };
-            _settingsWindow = new SettingsWindow(_settings, _store, _cache, _http, _google, _microsoft, actions);
+            _settingsWindow = new SettingsWindow(_settings, _store, _cache, _icsHttp, _google, _microsoft, actions);
             _settingsWindow.ShowPage(page);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
             _settingsWindow.Activate();
+        }
+
+        /// <summary>Nazwy mutexu i zdarzenia „pokaż panel” w przestrzeni Local, z SID bieżącego użytkownika.</summary>
+        private static (string Instance, string Show) InstanceObjectNames()
+        {
+            string sid;
+            try { sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "nosid"; }
+            catch { sid = "nosid"; }
+            return ($@"Local\TrayDay.{sid}.Instance", $@"Local\TrayDay.{sid}.Show");
+        }
+
+        private static bool IsElevated()
+        {
+            try
+            {
+                using var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+                return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Czy w tej sesji działa inny proces TrayDay (ten sam plik wykonywalny).</summary>
+        private static bool OtherInstanceRunning()
+        {
+            try
+            {
+                using var self = System.Diagnostics.Process.GetCurrentProcess();
+                var others = System.Diagnostics.Process.GetProcessesByName(self.ProcessName);
+                try { return others.Any(p => p.Id != self.Id && p.SessionId == self.SessionId); }
+                finally { foreach (var p in others) p.Dispose(); }
+            }
+            catch { return true; } // w razie wątpliwości zachowujemy się jak dotąd
+        }
+
+        private void StartupBlocked()
+        {
+            MessageBox.Show("Nie można uruchomić TrayDay: obiekt synchronizacji jest zajęty przez inny proces.\n\nSzczegóły są w pliku error.log.",
+                "TrayDay", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
         }
 
         private void ExitApp()
@@ -348,6 +495,7 @@ namespace CalendarFlyout
             if (_ownsMutex) { try { _mutex?.ReleaseMutex(); } catch { } }
             _mutex?.Dispose();
             _http?.Dispose();
+            _icsHttp?.Dispose();
             base.OnExit(e);
         }
     }

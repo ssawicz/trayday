@@ -44,6 +44,7 @@ namespace CalendarFlyout.Core
     public sealed class GoogleCalendarClient
     {
         internal const string Base = "https://www.googleapis.com/calendar/v3";
+        internal const int MaxCalendarListPages = 10;
         private readonly GoogleAuth _auth;
         private readonly HttpClient _http;
 
@@ -57,16 +58,18 @@ namespace CalendarFlyout.Core
         {
             var result = new List<GoogleCalendarInfo>();
             string? page = null;
+            int pages = 0; // najwyżej 10 stron po 250 kalendarzy, nawet gdy serwer w kółko zwraca nextPageToken (SEC-34)
             do
             {
                 var url = Base + "/users/me/calendarList?maxResults=250" +
                           "&fields=" + Uri.EscapeDataString("items(id,summary,summaryOverride,backgroundColor,accessRole,primary,selected),nextPageToken") +
                           (page != null ? "&pageToken=" + Uri.EscapeDataString(page) : "");
                 using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
-                if (doc.RootElement.TryGetProperty("items", out var items))
+                if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var it in items.EnumerateArray())
                     {
+                        if (it.ValueKind != JsonValueKind.Object) continue;
                         result.Add(new GoogleCalendarInfo
                         {
                             Id = Str(it, "id") ?? "",
@@ -79,7 +82,7 @@ namespace CalendarFlyout.Core
                     }
                 }
                 page = Str(doc.RootElement, "nextPageToken");
-            } while (page != null);
+            } while (page != null && ++pages < MaxCalendarListPages);
             return result.Where(c => c.Id.Length > 0).OrderByDescending(c => c.Primary).ThenBy(c => c.Name, StringComparer.CurrentCulture).ToList();
         }
 
@@ -97,9 +100,14 @@ namespace CalendarFlyout.Core
                           "&fields=" + Uri.EscapeDataString("items(id,status,summary,location,description,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri))),nextPageToken") +
                           (page != null ? "&pageToken=" + Uri.EscapeDataString(page) : "");
                 using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
-                if (doc.RootElement.TryGetProperty("items", out var items))
+                // jedno nietypowe wydarzenie nie może zatrzymać synchronizacji całego kalendarza
+                if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
                     foreach (var it in items.EnumerateArray())
-                        if (ParseEvent(it) is { } e) result.Add(e);
+                    {
+                        if (it.ValueKind != JsonValueKind.Object) continue;
+                        try { if (ParseEvent(it) is { } e) result.Add(e); }
+                        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException) { }
+                    }
                 page = Str(doc.RootElement, "nextPageToken");
             } while (page != null && ++pages < 20);
             return result;
@@ -182,48 +190,65 @@ namespace CalendarFlyout.Core
         {
             if (Str(it, "status") == "cancelled") return null;
             if (!it.TryGetProperty("start", out var s) || !it.TryGetProperty("end", out var en)) return null;
+            if (s.ValueKind != JsonValueKind.Object || en.ValueKind != JsonValueKind.Object) return null;
 
             bool allDay = Str(s, "date") != null;
             DateTime start, end;
             if (allDay)
             {
-                start = DateTime.ParseExact(Str(s, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                end = Str(en, "date") is { } ed ? DateTime.ParseExact(ed, "yyyy-MM-dd", CultureInfo.InvariantCulture) : start.AddDays(1);
+                if (!TryDate(Str(s, "date"), out start)) return null;
+                if (Str(en, "date") is { } ed) { if (!TryDate(ed, out end)) return null; }
+                else end = start.AddDays(1);
             }
             else
             {
                 var sdt = Str(s, "dateTime");
                 var edt = Str(en, "dateTime");
-                if (sdt == null) return null;
-                start = ToLocal(sdt);
-                end = edt != null ? ToLocal(edt) : start;
+                if (sdt == null || !TryToLocal(sdt, out start)) return null;
+                if (edt == null) end = start;
+                else if (!TryToLocal(edt, out end)) return null;
                 if (end < start) end = start;
             }
 
             string? video = null;
-            if (it.TryGetProperty("conferenceData", out var cd) && cd.TryGetProperty("entryPoints", out var eps))
+            if (it.TryGetProperty("conferenceData", out var cd) && cd.ValueKind == JsonValueKind.Object
+                && cd.TryGetProperty("entryPoints", out var eps) && eps.ValueKind == JsonValueKind.Array)
                 foreach (var ep in eps.EnumerateArray())
                     if (Str(ep, "entryPointType") == "video") { video = Str(ep, "uri"); break; }
 
             var location = Str(it, "location");
             var description = Str(it, "description");
+            var title = TextSanitizer.Clean(Str(it, "summary"), singleLine: true);
+            // Meet i konferencja z pól usługi mają pierwszeństwo przed linkiem z tekstu organizatora
+            var trusted = LinkExtractor.FindJoinUrl(Str(it, "hangoutLink"), video);
+            var fromText = trusted == null ? LinkExtractor.FindJoinUrl(location, description) : null;
             return new CalEvent
             {
-                Title = string.IsNullOrWhiteSpace(Str(it, "summary")) ? "(bez tytułu)" : Str(it, "summary")!,
+                Title = string.IsNullOrWhiteSpace(title) ? "(bez tytułu)" : title,
                 Start = start,
                 End = end,
                 AllDay = allDay,
-                Location = location,
-                Description = LinkExtractor.StripHtml(description),
-                JoinUrl = LinkExtractor.FindJoinUrl(Str(it, "hangoutLink"), video, location, description),
+                Location = TextSanitizer.Clean(location, singleLine: true),
+                Description = TextSanitizer.Clean(LinkExtractor.StripHtml(description), singleLine: false),
+                JoinUrl = trusted ?? fromText,
+                JoinUrlFromText = fromText != null,
                 Uid = Str(it, "id"),
             };
         }
 
-        private static DateTime ToLocal(string rfc3339)
+        private static bool TryDate(string? s, out DateTime d) =>
+            DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d);
+
+        private static bool TryToLocal(string rfc3339, out DateTime local)
         {
-            var dto = DateTimeOffset.Parse(rfc3339, CultureInfo.InvariantCulture, DateTimeStyles.None);
-            return DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(dto, TimeZoneInfo.Local).DateTime, DateTimeKind.Unspecified);
+            local = default;
+            if (!DateTimeOffset.TryParse(rfc3339, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto)) return false;
+            try
+            {
+                local = DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(dto, TimeZoneInfo.Local).DateTime, DateTimeKind.Unspecified);
+                return true;
+            }
+            catch (ArgumentOutOfRangeException) { return false; } // poza zakresem DateTime po przesunięciu strefy
         }
 
         /// <summary>Czas lokalny komputera → RFC 3339 z przesunięciem (np. 2026-11-03T10:00:00+01:00).</summary>
@@ -246,6 +271,7 @@ namespace CalendarFlyout.Core
         private readonly string _calendarId;
         private readonly GoogleCalendarClient _client;
         private readonly ITextCache _cache;
+        private readonly Func<bool> _isCurrent;
 
         public string Id { get; }
         public string Name { get; }
@@ -253,7 +279,7 @@ namespace CalendarFlyout.Core
         public string? LastError { get; private set; }
         public bool FromCache { get; private set; }
 
-        public GoogleCalendarSource(string calendarId, string name, string color, GoogleCalendarClient client, ITextCache cache)
+        public GoogleCalendarSource(string calendarId, string name, string color, GoogleCalendarClient client, ITextCache cache, Func<bool>? isCurrent = null)
         {
             _calendarId = calendarId;
             Id = "g:" + calendarId;
@@ -261,6 +287,7 @@ namespace CalendarFlyout.Core
             Color = color;
             _client = client;
             _cache = cache;
+            _isCurrent = isCurrent ?? (() => true);
         }
 
         public async Task<IEventProvider> LoadAsync(CancellationToken ct)
@@ -271,7 +298,9 @@ namespace CalendarFlyout.Core
             try
             {
                 var events = await _client.ListEventsAsync(_calendarId, from, to, ct).ConfigureAwait(false);
-                try { _cache.Write(Id, JsonSerializer.Serialize(events)); } catch { }
+                // konto rozłączone w trakcie pobierania: nie odtwarzamy pamięci podręcznej
+                if (_isCurrent()) { try { _cache.Write(Id, JsonSerializer.Serialize(events)); } catch { } }
+                if (!_isCurrent()) _cache.Delete(Id); // domknięcie wyścigu z rozłączeniem
                 LastError = null;
                 FromCache = false;
                 return new ListEventProvider(events);

@@ -33,25 +33,42 @@ Bieżące wydanie i lista zmian są w [CHANGELOG.md](CHANGELOG.md). Program pows
 
 Testy automatyczne w CI obejmują parser iCal, OAuth i klientów Google API oraz Microsoft Graph, a także sprawdzanie wersji. Połączenie z prawdziwym kontem Microsoft nie było jeszcze sprawdzane. Instalacja i odinstalowanie były sprawdzone w trybie cichym.
 Nikt jeszcze nie potwierdził na innym komputerze kalendarzy z Outlooka i innych źródeł niż Google, paska zadań u góry lub z boku, monitorów z różną skalą, Windows 10 ani powiadomienia o nowej wersji.
-Lista rzeczy do sprawdzenia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TESTY-RECZNE.md). Błędy i pomysły zgłaszaj w [Issues](../../issues).
+Lista rzeczy do sprawdzenia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TESTY-RECZNE.md). Błędy i pomysły zgłaszaj w [Issues](../../issues). Podatności bezpieczeństwa zgłaszaj prywatnie, według [SECURITY.md](SECURITY.md), nie w Issues.
 
 ## 1. Instalacja
 
 Pobierz `TrayDay-Setup-….exe` ze strony [Releases](../../releases) i uruchom. Instalator nie wymaga uprawnień administratora i ma w środku .NET, więc niczego więcej nie trzeba instalować.
-Program trafia do `%LOCALAPPDATA%\Programs\TrayDay`, dostaje skrót w menu Start i, jeśli zostawisz zaznaczoną opcję, uruchamia się razem z Windows.
+Program trafia zawsze do `%LOCALAPPDATA%\Programs\TrayDay` (instalator nie pozwala wybrać innego folderu), dostaje skrót w menu Start i, jeśli zostawisz zaznaczoną opcję, uruchamia się razem z Windows.
 
-Instalator nie ma podpisu cyfrowego, dlatego SmartScreen może pokazać „System Windows ochronił ten komputer”. Kliknij „Więcej informacji”, a potem „Uruchom mimo to”. Możesz też zbudować program ze źródeł (punkt 6).
+Instalator nie ma podpisu cyfrowego, dlatego SmartScreen może pokazać „System Windows ochronił ten komputer”. Nie uruchamiaj instalatora TrayDay pobranego spoza strony Releases tego repozytorium; przed uruchomieniem możesz go sprawdzić (niżej, „Sprawdzenie pobranego pliku”). Potem kliknij „Więcej informacji” i „Uruchom mimo to”. Możesz też zbudować program ze źródeł (punkt 6).
 
-Program odinstalujesz w Ustawieniach Windows, w sekcji Aplikacje. Deinstalator zapyta, czy usunąć też ustawienia; domyślnie zostają.
+Program odinstalujesz w Ustawieniach Windows, w sekcji Aplikacje. Deinstalator zawsze unieważnia token Google i usuwa z komputera tokeny kont, tajne adresy iCal i pobrane wydarzenia, także przy cichej deinstalacji. Potem pyta, czy usunąć też pozostałe ustawienia (nazwy i kolory kalendarzy, preferencje); domyślnie zostają. Przy cichej deinstalacji usunie je parametr `/PURGE` (np. `unins000.exe /VERYSILENT /PURGE`). Dostęp aplikacji w Microsoft odbiera się na stronie konta Microsoft.
 
 ### Sprawdzenie pobranego pliku
 
-Od wersji 1.1.0 każde wydanie ma plik `SHA256SUMS` i atestację pochodzenia z GitHub Actions. Atestacja potwierdza, że instalator zbudował workflow z tego repozytorium, z konkretnego commita:
+Od wersji 1.1.0 każde wydanie ma plik `SHA256SUMS` i atestację pochodzenia z GitHub Actions. Atestacja potwierdza, że instalator zbudował workflow wydania (`release.yml`) z gałęzi `main` tego repozytorium, z konkretnego commita. Samo `--repo` przyjęłoby atestację z dowolnego workflowu i gałęzi, dlatego polecenie sprawdza też workflow i gałąź:
 
 ```powershell
 Get-FileHash .\TrayDay-Setup-<wersja>.exe   # porównaj z SHA256SUMS
-gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday
+gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday `
+  --signer-workflow ssawicz/trayday/.github/workflows/release.yml `
+  --source-ref refs/heads/main `
+  --deny-self-hosted-runners
 ```
+
+### Podpis cyfrowy (Code signing policy)
+
+TrayDay ubiega się o darmowy podpis kodu w programie SignPath Foundation (wniosek złożony w grudniu 2026). Wydania do 1.3.0 włącznie nie są podpisane. Po przyznaniu certyfikatu instalator, program i deinstalator będą podpisywane w workflow wydania, a notatki wydania podadzą, od której wersji.
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- Podpisywane są tylko pliki zbudowane przez workflow wydania (`release.yml`) z gałęzi `main` tego repozytorium. Pliki zbudowane lokalnie (`build.cmd`, `installer.cmd`) nie są podpisywane.
+- Autor i recenzent kodu (committers and reviewers): [@ssawicz](https://github.com/ssawicz).
+- Zatwierdzający podpis każdego wydania (approvers): [@ssawicz](https://github.com/ssawicz).
+- Konta GitHub i SignPath są chronione uwierzytelnianiem dwuskładnikowym.
+- Prywatność: program łączy się tylko z adresami kalendarzy dodanymi przez użytkownika, z Google API i Microsoft Graph po połączeniu kont oraz raz na dobę z `api.github.com`, żeby sprawdzić nową wersję (do wyłączenia w Ustawieniach). Szczegóły w punkcie 4 i w [polityce prywatności](https://ssawicz.github.io/trayday/privacy.html).
+
+> English: This program will not transfer any information to other networked systems unless specifically requested by the user, except for the daily update check against `api.github.com`, which can be turned off in Settings. See the [privacy policy](https://ssawicz.github.io/trayday/privacy.html).
 
 ### Aktualizacje
 
@@ -102,7 +119,7 @@ Google Calendar API jest bezpłatne i ma tylko limity zapytań, z których progr
 
 - Do listy kalendarzy (tylko odczyt) i do wydarzeń (odczyt i zapis) we wszystkich kalendarzach, do których masz dostęp. Do Gmaila, Dysku, kontaktów, ustawień kalendarzy i ich udostępniania nie ma dostępu.
 - Token odświeżania jest zapisany zaszyfrowany DPAPI. Kto ukradnie go razem z Twoim kontem Windows, może czytać i zmieniać wydarzenia.
-- Przycisk „Rozłącz” w ustawieniach unieważnia token w Google. Dostęp możesz też odebrać na https://myaccount.google.com/connections.
+- Przycisk „Rozłącz” w ustawieniach unieważnia token w Google. Unieważnienie wymaga sieci; jeśli Google go nie potwierdzi, program usunie token z komputera i powie, że dostęp trzeba odebrać ręcznie. Wczytanie nowego pliku klienta i „Połącz ponownie” też najpierw unieważniają stary token. Dostęp możesz też odebrać na https://myaccount.google.com/connections.
 - Logowanie przekierowuje tylko na `127.0.0.1` (losowy port) i używa PKCE oraz parametru `state`.
 - Konto służbowe lub szkolne (Google Workspace) może nie zadziałać, jeśli administrator zablokował niezweryfikowane aplikacje. Użyj wtedy adresów iCal albo poproś o udostępnienie kalendarza na prywatne konto Google.
 
@@ -118,7 +135,7 @@ Po połączeniu konta Microsoft (Outlook.com, Microsoft 365, konto służbowe al
 
 Konto służbowe lub szkolne może wymagać zgody administratora na aplikację. Program pokaże wtedy komunikat o zgodzie administratora. Zostają dwie drogi: poprosić administratora o zgodę albo opublikować kalendarz w Outlooku i dodać go jako adres iCal (Ustawienia Outlooka, Kalendarz, Kalendarze udostępnione, „Opublikuj kalendarz”, link ICS).
 
-„Rozłącz” usuwa token i pobrane wydarzenia z komputera. Microsoft nie pozwala aplikacjom desktopowym unieważnić tokenu, więc dostęp odbierzesz całkiem na stronie konta: dla konta prywatnego na account.microsoft.com, w sekcji prywatności i aplikacji z dostępem, a dla konta służbowego lub szkolnego na myapps.microsoft.com.
+„Rozłącz” usuwa token i pobrane wydarzenia z komputera, a potem proponuje otwarcie strony konta Microsoft właściwej dla typu konta. Microsoft nie pozwala aplikacjom desktopowym unieważnić tokenu, więc dostęp odbierzesz całkiem na stronie konta: dla konta prywatnego na account.microsoft.com, w sekcji prywatności i aplikacji z dostępem, a dla konta służbowego lub szkolnego na myapps.microsoft.com.
 
 ### Rejestracja aplikacji w Microsoft Entra (raz, około 5 minut)
 
@@ -142,9 +159,10 @@ Jeśli komputer był wyłączony, zaległe przypomnienie pokaże się w najbliż
 
 ## 4. Bezpieczeństwo i prywatność
 
-- Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API i Microsoft Graph, jeśli połączysz konta, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie nie zawiera danych z programu i można je wyłączyć w Ustawieniach na stronie „Ogólne” („Informuj o nowych wersjach”).
-- Tajny adres iCal daje odczyt kalendarza każdemu, kto go zna, więc traktuj go jak hasło. Program zapisuje adresy tylko zaszyfrowane DPAPI (kluczem konta Windows) w `%APPDATA%\CalendarFlyout\settings.json`, nie pokazuje ich w oknie i nie zapisuje w logach.
-- Pobrane pliki .ics leżą w zaszyfrowanej pamięci podręcznej w `%LOCALAPPDATA%\CalendarFlyout\cache`, dzięki czemu program pokazuje wydarzenia także bez sieci.
+- Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API i Microsoft Graph, jeśli połączysz konta, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie zawiera tylko nazwę i numer wersji programu w nagłówku User-Agent (GitHub API wymaga tego nagłówka) i można je wyłączyć w Ustawieniach na stronie „Ogólne” („Informuj o nowych wersjach”).
+- Tajny adres iCal daje odczyt kalendarza każdemu, kto go zna, więc traktuj go jak hasło. Program zapisuje adresy tylko zaszyfrowane DPAPI (kluczem konta Windows) w `%LOCALAPPDATA%\CalendarFlyout\secrets.json`, nie pokazuje ich w oknie i nie zapisuje w logach. Tam leżą też tokeny kont i dane klienta OAuth Google. Plik jest tylko na tym komputerze: przy profilu mobilnym nie wędruje na serwer profili, więc na innym komputerze trzeba połączyć konta od nowa. Szyfrowanie DPAPI chroni te dane przed innymi kontami Windows i przed skopiowaniem na inny komputer, ale nie przed złośliwym programem uruchomionym na Twoim koncie.
+- Pobrane pliki .ics leżą w zaszyfrowanej pamięci podręcznej w `%LOCALAPPDATA%\CalendarFlyout\cache`, dzięki czemu program pokazuje wydarzenia także bez sieci. Nazwy plików są skrótami, bez identyfikatorów kalendarzy.
+- Jawnie (bez szyfrowania) w `%APPDATA%\CalendarFlyout\settings.json` leżą: nazwa albo adres e-mail połączonych kont, nazwy i identyfikatory wybranych kalendarzy (identyfikator kalendarza Google bywa adresem e-mail osoby, która go udostępniła), kolory i ustawienia. Znaczniki pokazanych przypomnień są skrótami bez tytułów; „Rozłącz” i usunięcie kalendarza je czyszczą.
 - Jeśli adres wyciekł, kliknij w Google „Resetuj” przy tajnym adresie i wklej nowy w programie.
 - „Dołącz” otwiera tylko linki `https://` na znanych serwisach spotkań, więc wydarzenie od obcej osoby nie uruchomi dowolnego adresu.
 - Program działa bez uprawnień administratora. Autostart to wpis w `HKCU\...\Run`.
@@ -164,6 +182,8 @@ Jeśli komputer był wyłączony, zaległe przypomnienie pokaże się w najbliż
 | `docs` | strona programu i polityka prywatności |
 | `.github/workflows` | `ci` buduje i testuje przy każdym pushu, `wydanie` buduje instalator i publikuje wydanie |
 | `CHANGELOG.md`, `TESTY-RECZNE.md` | opis wydań i lista kontrolna przed wydaniem |
+| `%APPDATA%\CalendarFlyout\settings.json` | preferencje, bez sekretów |
+| `%LOCALAPPDATA%\CalendarFlyout\secrets.json` | tokeny kont, dane klienta OAuth, adresy iCal (zaszyfrowane DPAPI, tylko ten komputer) |
 | `%LOCALAPPDATA%\CalendarFlyout\error.log` | log błędów |
 
 ## 6. Budowa ze źródeł
@@ -171,11 +191,13 @@ Jeśli komputer był wyłączony, zaległe przypomnienie pokaże się w najbliż
 1. Zainstaluj .NET 10 SDK: `winget install Microsoft.DotNet.SDK.10`, potem otwórz nowy terminal.
 2. W folderze projektu uruchom `build.cmd`. Gotowy plik to `dist\CalendarFlyout.exe`; wymaga .NET 10 Desktop Runtime.
 
-`build.cmd selfcontained` buduje plik .exe z .NET w środku (około 70 MB). Projekt nie ma zależności NuGet.
+`build.cmd selfcontained` buduje plik .exe z .NET w środku (około 70 MB) i obok niego kilka bibliotek DLL grafiki WPF; przenoś cały folder `dist`. Projekt nie ma zależności NuGet.
+
+Wersji przenośnej nie uruchamiaj z folderu Pobrane ani z innego katalogu, do którego zapisują inne programy lub konta. Trzymaj `CalendarFlyout.exe` np. w `%LOCALAPPDATA%\Programs\TrayDay`. Program nie uruchomi się z uprawnieniami administratora.
 
 ### Instalator
 
-1. Raz: `winget install JRSoftware.InnoSetup --scope user`.
+1. Raz: `winget install JRSoftware.InnoSetup --version 6.7.1 --scope user` (ta sama wersja co w workflow wydania).
 2. Uruchom `installer.cmd`. Instalator powstaje w `dist\TrayDay-Setup-<wersja>.exe` i ma około 50 MB.
 
 Numer wersji jest w jednym miejscu, w `<Version>` w `src/CalendarFlyout/CalendarFlyout.csproj`. Czytają go instalator, workflow wydania i sam program.

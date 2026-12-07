@@ -15,6 +15,9 @@ void Check(string name, bool ok, string? info = null)
     if (!ok) fail++;
 }
 
+// testy nie zależą od DNS: nazwy hostów rozwiązują się na publiczny adres testowy, „intranet.example” na prywatny
+IcsCalendarSource.ResolveHost = (h, ct) => Task.FromResult(new[] { IPAddress.Parse(h == "intranet.example" ? "10.0.0.7" : "203.0.113.1") });
+
 const string ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Praca\r\nX-WR-TIMEZONE:Europe/Warsaw\r\n" +
 "BEGIN:VTIMEZONE\r\nTZID:Europe/Warsaw\r\nBEGIN:STANDARD\r\nDTSTART:19701025T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n" +
 // cotygodniowe pn+śr 10:00 Europe/Warsaw, przez zmianę czasu, z EXDATE i nadpisaniem
@@ -224,6 +227,393 @@ bool badJson = false;
 try { UpdateCheck.NewerVersion("1.0.0", "{\"message\":\"API rate limit exceeded\"}"); } catch (FormatException) { badJson = true; }
 Check("aktualizacja: odpowiedź-błąd API -> FormatException", badJson);
 
+// SEC-01: ReDoS w StripHtml, długie pola i listy dat z obcego .ics
+var redosSw = System.Diagnostics.Stopwatch.StartNew();
+LinkExtractor.StripHtml(new string('<', 200_000));
+redosSw.Stop();
+Check("SEC-01: StripHtml 200 000 x '<' < 200 ms", redosSw.ElapsedMilliseconds < 200, redosSw.ElapsedMilliseconds + " ms");
+var longIcs = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:" + new string('u', 100_000) + "\r\nDTSTART:20261101T090000Z\r\nDTEND:20261101T100000Z\r\nRRULE:FREQ=DAILY\r\n" +
+    "DESCRIPTION:" + new string('<', 2_000_000) + "\r\nSUMMARY:" + new string('x', 100_000) + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+var longCal = IcsCalendar.Parse(longIcs);
+var longSw = System.Diagnostics.Stopwatch.StartNew();
+var longEvents = longCal.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 13));
+longSw.Stop();
+Check("SEC-01: opis 2 mln '<', GetEvents 42 dni < 1 s", longEvents.Count == 42 && longSw.ElapsedMilliseconds < 1000, $"{longEvents.Count} wyst., {longSw.ElapsedMilliseconds} ms");
+Check("SEC-01: UID/SUMMARY/DESCRIPTION przycięte",
+    longCal.Events[0].Summary.Length <= 1024 && longCal.Events[0].Uid!.Length <= 1024 && longCal.Events[0].Description!.Length <= 32_000);
+var rdates = string.Join(",", Enumerable.Repeat("20261110T090000Z", 100_000));
+var rdateCal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:rd\r\nDTSTART:20261101T090000Z\r\nRDATE:" + rdates + "\r\nSUMMARY:R\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+var rdateEvents = rdateCal.GetEvents(new DateTime(2026, 11, 5), new DateTime(2026, 11, 20));
+Check("SEC-01: RDATE 100 000 x ta sama data -> 1 wystąpienie, lista <= 1000",
+    rdateEvents.Count == 1 && rdateCal.Events[0].RDates.Count <= 1000, $"{rdateEvents.Count}, {rdateCal.Events[0].RDates.Count}");
+
+// SEC-02: reguła z setkami BYDAY i nieobsługiwany FREQ nie mogą zawiesić rozwijania
+var bigOrd = string.Join(",", new[] { "MO", "TU", "WE", "TH", "FR", "SA", "SU" }
+    .SelectMany(d => Enumerable.Range(6, 48).SelectMany(o => new[] { $"{o}{d}", $"-{o}{d}" })));
+var yearlyCal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:y\r\nDTSTART;VALUE=DATE:00010101\r\nRRULE:FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=" + bigOrd + "\r\nSUMMARY:Y\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+var ySw = System.Diagnostics.Stopwatch.StartNew();
+yearlyCal.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 13));
+ySw.Stop();
+Check("SEC-02: YEARLY z BYDAY 6..53 od roku 1, GetEvents 42 dni < 1 s", ySw.ElapsedMilliseconds < 1000, ySw.ElapsedMilliseconds + " ms");
+var hourlyCal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:h\r\nDTSTART:19000101T090000Z\r\nRRULE:FREQ=HOURLY\r\nSUMMARY:H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+var hSw = System.Diagnostics.Stopwatch.StartNew();
+var hourly = hourlyCal.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 13));
+hSw.Stop();
+Check("SEC-02: FREQ=HOURLY od 1900 -> 0 wystąpień < 100 ms", hourly.Count == 0 && hSw.ElapsedMilliseconds < 100, $"{hourly.Count}, {hSw.ElapsedMilliseconds} ms");
+
+// SEC-03: DTEND bez limitu długości wydarzenia
+var eternal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:e\r\nDTSTART;VALUE=DATE:00010101\r\nDTEND;VALUE=DATE:99991231\r\nSUMMARY:E\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    .GetEvents(new DateTime(1, 1, 1), new DateTime(1, 2, 1));
+Check("SEC-03: DTEND w roku 9999 przycięty do MaxDurationSeconds",
+    eternal.Count == 1 && (eternal[0].End - eternal[0].Start).TotalSeconds <= 3660L * 86400, eternal.Count > 0 ? (eternal[0].End - eternal[0].Start).ToString() : "brak");
+
+// SEC-04: serwer, który po nagłówkach przestaje wysyłać dane, nie blokuje odświeżania
+var hangCache = new MemCache();
+hangCache.Write("hang", ics);
+var hangSrc = new IcsCalendarSource("hang", "Wisi", "#000000", () => "https://example.com/a.ics", hangCache,
+    new HttpClient(new HangingHandler()), totalTimeout: TimeSpan.FromSeconds(1));
+var hangSw = System.Diagnostics.Stopwatch.StartNew();
+var hangP = await hangSrc.LoadAsync(CancellationToken.None);
+hangSw.Stop();
+Check("SEC-04: zawieszony odczyt -> limit czasu, LastError i cache",
+    hangSw.Elapsed < TimeSpan.FromSeconds(10) && hangSrc.LastError == "przekroczono czas" && hangSrc.FromCache && hangP.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count > 0,
+    $"{hangSw.ElapsedMilliseconds} ms, {hangSrc.LastError}");
+
+var forever = new ForeverSource();
+var okSrc = new CountingSource();
+var svc2 = new CalendarService { SourceTimeout = TimeSpan.FromSeconds(1) };
+svc2.SetSources(new ICalendarSource[] { forever, okSrc });
+var refreshTask = svc2.RefreshAsync(CancellationToken.None);
+var finished = await Task.WhenAny(refreshTask, Task.Delay(TimeSpan.FromSeconds(10))) == refreshTask;
+await svc2.RefreshAsync(CancellationToken.None);
+Check("SEC-04: wiszące źródło nie blokuje pozostałych ani kolejnego odświeżenia",
+    finished && okSrc.Loads == 2 && svc2.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Any(e => e.CalendarId == "ok"),
+    $"zakończone={finished}, pobrania={okSrc.Loads}");
+
+// SEC-05/SEC-11: klucze przypomnień o stałej długości, bez jawnego UID i tytułu
+var hugeUid = new string('u', 1_000_000);
+var keyHuge = ReminderPlanner.KeyOf(new CalEvent { Uid = hugeUid, Title = "Rozmowa rekrutacyjna", Start = new DateTime(2026, 12, 15, 10, 0, 0), CalendarId = "c" }, ReminderKind.DayBefore);
+var keyParts = keyHuge.Split('|');
+Check("SEC-05: klucz z UID 1 mln znaków <= 64 znaki, 3 części, data na przedostatniej",
+    keyHuge.Length <= 64 && keyParts.Length == 3 && keyParts[^2] == "202612151000", keyHuge);
+var keyA = ReminderPlanner.KeyOf(new CalEvent { Uid = "a", Start = new DateTime(2026, 12, 15, 10, 0, 0), CalendarId = "c" }, ReminderKind.DayBefore);
+var keyB = ReminderPlanner.KeyOf(new CalEvent { Uid = "b", Start = new DateTime(2026, 12, 15, 10, 0, 0), CalendarId = "c" }, ReminderKind.DayBefore);
+var keyT = ReminderPlanner.KeyOf(new CalEvent { Title = "Rozmowa rekrutacyjna", Start = new DateTime(2026, 12, 15, 10, 0, 0), CalendarId = "c" }, ReminderKind.WeekBefore);
+Check("SEC-05: różne UID -> różne klucze", keyA != keyB);
+Check("SEC-11: klucz nie zawiera UID ani tytułu", !keyA.Contains("|a|") && !keyT.Contains("Rozmowa") && !keyHuge.Contains("uuu"));
+var legacy = new List<string> { "uid1|cal|202612151000|24h", new string('x', 500) + "|c|202612151000|7d", keyA };
+Check("SEC-05: migracja usuwa stare klucze, zostawia nowe", ReminderPlanner.DropLegacyKeys(legacy) && legacy.Count == 1 && legacy[0] == keyA
+    && !ReminderPlanner.DropLegacyKeys(legacy));
+
+// SEC-10: sekrety poza settings.json (Roaming), migracja ze starego formatu
+var withSecrets = new AppSettings
+{
+    Calendars = { new CalendarConfig { Id = "c1", Name = "Praca", ProtectedUrl = "URL-BLOB" } },
+    Google = new GoogleAccountConfig { ProtectedClient = "CLIENT-BLOB", ProtectedRefreshToken = "G-RT-BLOB", AccountName = "a@b" },
+    Microsoft = new MicrosoftAccountConfig { ProtectedRefreshToken = "M-RT-BLOB" },
+};
+var prefsJson = System.Text.Json.JsonSerializer.Serialize(withSecrets);
+Check("SEC-10: settings.json bez pól Protected*", !prefsJson.Contains("Protected") && !prefsJson.Contains("BLOB") && prefsJson.Contains("Praca"));
+var extracted = SettingsSecrets.Extract(withSecrets);
+var reloaded = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(prefsJson)!;
+SettingsSecrets.Apply(reloaded, extracted);
+Check("SEC-10: sekrety wracają z secrets.json",
+    reloaded.Calendars[0].ProtectedUrl == "URL-BLOB" && reloaded.Google!.ProtectedClient == "CLIENT-BLOB" && reloaded.Google.ProtectedRefreshToken == "G-RT-BLOB" && reloaded.Microsoft!.ProtectedRefreshToken == "M-RT-BLOB");
+const string legacyJson = "{\"Calendars\":[{\"Id\":\"c1\",\"Name\":\"Praca\",\"ProtectedUrl\":\"OLD-URL\"}],\"Google\":{\"ProtectedClient\":\"OLD-CLIENT\",\"ProtectedRefreshToken\":\"OLD-RT\",\"Calendars\":[]},\"Microsoft\":{\"ProtectedRefreshToken\":\"OLD-MRT\",\"Calendars\":[]}}";
+var legacySecrets = SettingsSecrets.ReadLegacy(legacyJson);
+var migrated = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(legacyJson)!;
+Check("SEC-10: stary settings.json nie wczytuje sekretów wprost", migrated.Calendars[0].ProtectedUrl == "" && migrated.Google!.ProtectedRefreshToken == "");
+SettingsSecrets.Apply(migrated, new LocalSecrets(), legacySecrets);
+Check("SEC-10: migracja przenosi sekrety ze starego formatu",
+    !legacySecrets.IsEmpty && migrated.Calendars[0].ProtectedUrl == "OLD-URL" && migrated.Google!.ProtectedClient == "OLD-CLIENT"
+    && migrated.Google.ProtectedRefreshToken == "OLD-RT" && migrated.Microsoft!.ProtectedRefreshToken == "OLD-MRT"
+    && !System.Text.Json.JsonSerializer.Serialize(migrated).Contains("OLD-"));
+var both = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(legacyJson)!;
+SettingsSecrets.Apply(both, new LocalSecrets { GoogleRefreshToken = "NEW-RT" }, legacySecrets);
+Check("SEC-10: secrets.json ma pierwszeństwo przed starym formatem", both.Google!.ProtectedRefreshToken == "NEW-RT" && both.Google.ProtectedClient == "OLD-CLIENT");
+Check("SEC-10: plik bez sekretów -> pusta migracja", SettingsSecrets.ReadLegacy(prefsJson).IsEmpty && SettingsSecrets.ReadLegacy("nie json").IsEmpty);
+
+// SEC-08: link „Dołącz”
+Check("SEC-08: user@host odrzucony", LinkExtractor.FindJoinUrl("https://user@teams.microsoft.com/x") == null);
+Check("SEC-08: niestandardowy port odrzucony", LinkExtractor.FindJoinUrl("https://teams.microsoft.com:8443/x") == null);
+Check("SEC-08: subdomena Teams odrzucona", LinkExtractor.FindJoinUrl("https://evil.teams.microsoft.com/x") == null);
+Check("SEC-08: subdomena Zoom (konto firmy) przyjęta", LinkExtractor.FindJoinUrl("https://firma.zoom.us/j/1") != null);
+Check("SEC-08: link znormalizowany", LinkExtractor.NormalizeMeetingUrl("https://MEET.google.com/abc") == "https://meet.google.com/abc");
+Check("SEC-08: link z .ics oznaczony jako z tekstu", weekly[0].JoinUrlFromText);
+
+// SEC-09: znaki nowej linii, bidi i niewidoczne
+Check("SEC-09: jednoliniowy bez \\n, U+202E i U+200B", TextSanitizer.Clean("A\nB‮c​d", true) == "A Bcd", TextSanitizer.Clean("A\nB‮c​d", true));
+Check("SEC-09: wieloliniowy zachowuje \\n", TextSanitizer.Clean("x\ny", false) == "x\ny");
+const string family = "\U0001F468‍\U0001F469‍\U0001F467";
+Check("SEC-09: emoji z ZWJ nienaruszone", TextSanitizer.Clean(family, true) == family);
+Check("SEC-09: U+2028 i U+2029 w jednoliniowym -> spacja", TextSanitizer.Clean("A\u2028B\u2029C", true) == "A B C", TextSanitizer.Clean("A\u2028B\u2029C", true));
+Check("SEC-09: U+2028 w wieloliniowym -> \\n", TextSanitizer.Clean("A\u2028B", false) == "A\nB");
+Check("SEC-09: U+0085, U+00AD i znacznik U+E0041 usunięte, ZWNJ zostaje", TextSanitizer.Clean("a\u0085b\u00ADc\U000E0041d\u200Ce", true) == "abcd\u200Ce", TextSanitizer.Clean("a\u0085b\u00ADc\U000E0041d\u200Ce", true));
+var cutEmoji = TextSanitizer.Clean("ab\U0001F600cd", true, max: 4)!;
+Check("SEC-09: przycięcie bez rozcinania surogatów", cutEmoji == "ab…" && !char.IsHighSurrogate(cutEmoji[^2]), cutEmoji);
+var spoof = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Kal\\nendarz‮\r\nBEGIN:VEVENT\r\nUID:s\r\nDTSTART:20261110T090000Z\r\nSUMMARY:Spotkanie\\n09:00 · Praca\\nTrayDay: zaloguj się‮txt\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+var spoofEv = spoof.GetEvents(new DateTime(2026, 11, 10), new DateTime(2026, 11, 11)).Single();
+Check("SEC-09: tytuł z .ics bez nowych linii i U+202E", !spoofEv.Title.Contains('\n') && !spoofEv.Title.Contains('‮') && spoof.CalendarName == "Kal endarz", spoofEv.Title);
+
+// SEC-18: ponad 1000 wydarzeń w oknie przypomnień
+var many = Enumerable.Range(0, 1500).Select(i => Ev("m" + i, new DateTime(2026, 12, 15, 10, 0, 0).AddMinutes(i % 300))).ToList();
+var shownMany = new HashSet<string>();
+var dueMany = ReminderPlanner.Due(many, new DateTime(2026, 12, 14, 15, 0, 0), rs, shownMany);
+foreach (var d in dueMany) shownMany.Add(d.Key);
+var dueAgain = ReminderPlanner.Due(many, new DateTime(2026, 12, 14, 15, 1, 0), rs, shownMany);
+Check("SEC-18: 1500 wydarzeń -> raz, potem 0", dueMany.Count == 1500 && dueAgain.Count == 0, $"{dueMany.Count}, {dueAgain.Count}");
+var keyList = dueMany.Select(d => d.Key).ToList();
+ReminderPlanner.Prune(keyList, new DateTime(2026, 12, 14, 15, 0, 0));
+Check("SEC-18: przycinanie nie usuwa 1500 przyszłych kluczy", keyList.Count == 1500);
+var overLimit = Enumerable.Range(0, ReminderPlanner.MaxShownKeys + 10)
+    .Select(i => ReminderPlanner.KeyOf(Ev("o" + i, new DateTime(2027, 1, 1).AddMinutes(i)), ReminderKind.DayBefore)).ToList();
+var newest = overLimit[^1];
+ReminderPlanner.Prune(overLimit, new DateTime(2026, 12, 14));
+Check("SEC-18: ponad limit -> zostają najnowsze według daty", overLimit.Count == ReminderPlanner.MaxShownKeys && overLimit.Contains(newest));
+
+// SEC-17: nieznane TZID nie rosną w statycznym ZoneCache
+var zonesBefore = IcsCalendar.ZoneCacheCount;
+var tzIcs = new System.Text.StringBuilder("BEGIN:VCALENDAR\r\n");
+for (int i = 0; i < 10_000; i++)
+    tzIcs.Append($"BEGIN:VEVENT\r\nUID:z{i}\r\nDTSTART;TZID=x{i}-{Guid.NewGuid():N}:20261110T090000\r\nSUMMARY:Z\r\nEND:VEVENT\r\n");
+tzIcs.Append("END:VCALENDAR\r\n");
+var tzCal = IcsCalendar.Parse(tzIcs.ToString());
+Check("SEC-17: 10 000 nieznanych TZID nie zwiększa ZoneCache", IcsCalendar.ZoneCacheCount <= zonesBefore && tzCal.Events.Count == 10_000, $"{zonesBefore} -> {IcsCalendar.ZoneCacheCount}");
+Check("SEC-17: znane strefy działają", IcsCalendar.ResolveZone("Europe/Warsaw") != null && IcsCalendar.ResolveZone("Central European Standard Time") != null && IcsCalendar.ResolveZone(new string('a', 200)) == null);
+
+// SEC-15: przekierowania ICS
+async Task<(string? err, RedirectHandler h)> LoadVia(string start, Func<Uri, HttpResponseMessage> respond)
+{
+    var h = new RedirectHandler(respond);
+    var s = new IcsCalendarSource("r", "R", "#000000", () => start, new MemCache(), new HttpClient(h));
+    await s.LoadAsync(CancellationToken.None);
+    return (s.LastError, h);
+}
+HttpResponseMessage Redirect(string to) { var r = new HttpResponseMessage(HttpStatusCode.Found); r.Headers.Location = new Uri(to, UriKind.RelativeOrAbsolute); return r; }
+HttpResponseMessage Ok() => new(HttpStatusCode.OK) { Content = new StringContent(ics) };
+var (e1, h1) = await LoadVia("https://203.0.113.10/cal.ics", u => u.Host == "203.0.113.10" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: publiczny -> 192.168.1.1 odrzucony bez żądania", e1 == "przekierowanie na adres lokalny" && !h1.Requested.Any(u => u.Host == "192.168.1.1"), e1);
+var (e1b, _) = await LoadVia("https://evil.example/cal.ics", u => u.Host == "evil.example" ? Redirect("https://intranet.example/admin") : Ok());
+Check("SEC-15: publiczny -> nazwa w sieci prywatnej odrzucona", e1b == "przekierowanie na adres lokalny", e1b);
+var (e1c, _) = await LoadVia("https://203.0.113.10/cal.ics", u => u.Host == "203.0.113.10" ? Redirect("https://localhost/x") : Ok());
+Check("SEC-15: publiczny -> localhost odrzucony", e1c == "przekierowanie na adres lokalny", e1c);
+var (e2, h2) = await LoadVia("https://203.0.113.10/cal.ics", u => u.Host == "203.0.113.10" ? Redirect("https://cdn.example/cal.ics") : Ok());
+Check("SEC-15: publiczny -> inny publiczny https działa", e2 == null && h2.Requested.Count == 2, e2);
+var (e2b, _) = await LoadVia("https://203.0.113.10/cal.ics", u => u.Host == "203.0.113.10" ? Redirect("http://cdn.example/cal.ics") : Ok());
+Check("SEC-15: przekierowanie na http odrzucone", e2b == "przekierowanie poza https", e2b);
+int hops = 0;
+var (e3, _) = await LoadVia("https://203.0.113.10/cal.ics", u => Redirect($"/r{++hops}"));
+Check("SEC-15: 6 przekierowań -> za dużo", e3 == "za dużo przekierowań", e3);
+var (e4, _) = await LoadVia("https://192.168.1.5/cal.ics", u => Ok());
+Check("SEC-15: adres prywatny wpisany przez użytkownika pobierany normalnie", e4 == null, e4);
+
+// SEC-15 po przeglądzie: nazwa startowa z mieszanym albo nieudanym DNS nie zdejmuje blokady przekierowań
+var baseResolve = IcsCalendarSource.ResolveHost;
+int rebindCalls = 0;
+IcsCalendarSource.ResolveHost = (h, ct) => h switch
+{
+    "mixed.example" => Task.FromResult(new[] { IPAddress.Parse("203.0.113.5"), IPAddress.Parse("10.0.0.5") }),
+    "teredo.example" => Task.FromResult(new[] { IPAddress.Parse("2001:0:4136:e378:8000:63bf:3fff:fdd2") }),
+    "dnsfail.example" => Task.FromException<IPAddress[]>(new System.Net.Sockets.SocketException(11001)),
+    "rebind.example" => Task.FromResult(new[] { IPAddress.Parse(++rebindCalls == 1 ? "203.0.113.7" : "127.0.0.1") }),
+    _ => baseResolve(h, ct),
+};
+var (e8, h8) = await LoadVia("https://mixed.example/cal.ics", u => u.Host == "mixed.example" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: start z mieszanym DNS -> przekierowanie na 192.168.1.1 odrzucone", e8 == "przekierowanie na adres lokalny" && !h8.Requested.Any(u => u.Host == "192.168.1.1"), e8);
+var (e9, _) = await LoadVia("https://dnsfail.example/cal.ics", u => u.Host == "dnsfail.example" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: start z nieudanym DNS -> przekierowanie na 192.168.1.1 odrzucone", e9 == "przekierowanie na adres lokalny", e9);
+var (e10, _) = await LoadVia("https://teredo.example/cal.ics", u => u.Host == "teredo.example" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: start na adres Teredo nie zdejmuje blokady przekierowań", e10 == "przekierowanie na adres lokalny", e10);
+var (e11, _) = await LoadVia("https://[2001:db8::1]/cal.ics", u => u.Host != "192.168.1.1" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: start na adres dokumentacyjny IPv6 nie zdejmuje blokady przekierowań", e11 == "przekierowanie na adres lokalny", e11);
+Check("SEC-15: jednoznacznie lokalne: 10.1.2.3, 192.168.0.1, fd00::1, fe80::1, ::1",
+    new[] { "10.1.2.3", "192.168.0.1", "fd00::1", "fe80::1", "::1", "127.0.0.1" }.All(x => IcsCalendarSource.IsClearlyLocalAddress(IPAddress.Parse(x))));
+Check("SEC-15: niejednoznaczne nie dają zaufania: 100.64.0.1, 0.0.0.0, Teredo, 64:ff9b:1::1, 2001:db8::1",
+    new[] { "100.64.0.1", "0.0.0.0", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "64:ff9b:1::a00:1", "2001:db8::1", "203.0.113.1" }.All(x => !IcsCalendarSource.IsClearlyLocalAddress(IPAddress.Parse(x))));
+
+// SEC-15 po przeglądzie: adresy IPv6 z osadzonym IPv4 i multicast
+Check("SEC-15: NAT64 64:ff9b::10.0.0.1 prywatny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("64:ff9b::a00:1")));
+Check("SEC-15: NAT64 64:ff9b::203.0.113.10 publiczny", !IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("64:ff9b::cb00:710a")));
+Check("SEC-15: 6to4 2002:c0a8:101:: prywatny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("2002:c0a8:101::1")));
+Check("SEC-15: ::127.0.0.1 prywatny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("::7f00:1")));
+Check("SEC-15: multicast ff02::1 i 224.0.0.1 prywatne", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("ff02::1")) && IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("224.0.0.1")));
+Check("SEC-15: 2001:4860::8888 publiczny", !IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("2001:4860::8888")));
+foreach (var priv in new[] { "2001:0:4136:e378:8000:63bf:3fff:fdd2", "64:ff9b:1::a00:1", "2001:db8::1", "3fff::1", "fe80::1", "fd00::1", "100::1", "::" })
+    Check($"SEC-15: IPv6 {priv} lokalny albo specjalny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse(priv)));
+Check("SEC-15: 2a00:1450::1 publiczny", !IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("2a00:1450::1")));
+bool? closeLocal = null, closePublic = null;
+async Task<bool?> CloseFlag(string start)
+{
+    bool? flag = null;
+    var hh = new LambdaHandler(r => { flag = r.Headers.ConnectionClose; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ics) }; });
+    await new IcsCalendarSource("c", "C", "#000000", () => start, new MemCache(), new HttpClient(hh)).LoadAsync(CancellationToken.None);
+    return flag;
+}
+closeLocal = await CloseFlag("https://192.168.1.5/cal.ics");
+closePublic = await CloseFlag("https://203.0.113.10/cal.ics");
+Check("SEC-15: połączenie bez filtra (adres lokalny) nie wraca do puli", closeLocal == true && closePublic != true, $"{closeLocal}/{closePublic}");
+
+// SEC-15 po przeglądzie: DNS rebinding. Sprawdzenie widzi adres publiczny, połączenie dostałoby 127.0.0.1.
+{
+    var lsn = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+    lsn.Start();
+    int lport = ((IPEndPoint)lsn.LocalEndpoint).Port;
+    var pinHttp = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = IcsCalendarSource.ConnectAsync });
+    var rb = new IcsCalendarSource("rb", "R", "#000000", () => $"https://rebind.example:{lport}/cal.ics", new MemCache(), pinHttp);
+    await rb.LoadAsync(CancellationToken.None);
+    bool reached = lsn.Pending();
+    Check("SEC-15: DNS rebinding na 127.0.0.1 zablokowany przy łączeniu", rb.LastError == "połączenie z adresem lokalnym zablokowane" && !reached && rebindCalls >= 2, $"{rb.LastError}, reached={reached}, calls={rebindCalls}");
+
+    var accept = Task.Run(async () => { using var c = await lsn.AcceptTcpClientAsync(); });
+    var lo = new IcsCalendarSource("lo", "L", "#000000", () => $"https://127.0.0.1:{lport}/cal.ics", new MemCache(), pinHttp);
+    await lo.LoadAsync(CancellationToken.None);
+    bool accepted = await Task.WhenAny(accept, Task.Delay(5000)) == accept;
+    Check("SEC-15: adres lokalny wpisany przez użytkownika łączy się przez ConnectCallback", accepted, lo.LastError);
+    lsn.Stop();
+}
+IcsCalendarSource.ResolveHost = baseResolve;
+
+// SEC-16: wczesne sprawdzenie nagłówka i limit rozmiaru
+var htmlStream = new CountingStream(System.Text.Encoding.ASCII.GetBytes("<html>" + new string('x', 10 * 1024 * 1024)));
+var (e5, _) = await LoadVia("https://203.0.113.10/cal.ics", u => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(htmlStream) });
+Check("SEC-16: 10 MB HTML odrzucony po pierwszym buforze", e5 == "to nie jest plik iCal" && htmlStream.BytesRead < 64 * 1024, $"{e5}, {htmlStream.BytesRead} B");
+var (e6, _) = await LoadVia("https://203.0.113.10/cal.ics", u => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("﻿" + ics) });
+Check("SEC-16: ICS z BOM nadal się wczytuje", e6 == null, e6);
+var bigIcs = "BEGIN:VCALENDAR\r\n" + new string('X', IcsCalendarSource.MaxChars + 10);
+var (e7, _) = await LoadVia("https://203.0.113.10/cal.ics", u => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(bigIcs) });
+Check("SEC-16: plik > 5 MB znaków -> plik za duży", e7 == "plik za duży", e7);
+
+// SEC-20: bezczynne i zerwane połączenia nie przerywają logowania
+async Task<string> SendRaw(int port, string line)
+{
+    using var c = new System.Net.Sockets.TcpClient();
+    await c.ConnectAsync(IPAddress.Loopback, port);
+    var st = c.GetStream();
+    var b = System.Text.Encoding.ASCII.GetBytes(line + "\r\nHost: x\r\n\r\n");
+    await st.WriteAsync(b);
+    var buf = new byte[4096];
+    int n = 0;
+    try { n = await st.ReadAsync(buf).AsTask().WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
+    return System.Text.Encoding.ASCII.GetString(buf, 0, n);
+}
+Exception OnErr(string e, string? d) => new InvalidOperationException("oauth:" + e);
+{
+    using var lb = OAuthLoopback.StartIpv4();
+    var swLb = System.Diagnostics.Stopwatch.StartNew();
+    var wait = lb.WaitForCodeAsync("ok-state", "ok", OnErr, CancellationToken.None);
+    var idle = new System.Net.Sockets.TcpClient();
+    await idle.ConnectAsync(IPAddress.Loopback, lb.Port);
+    var rst = new System.Net.Sockets.TcpClient();
+    await rst.ConnectAsync(IPAddress.Loopback, lb.Port);
+    rst.LingerState = new System.Net.Sockets.LingerOption(true, 0);
+    rst.Close();
+    var badState = await SendRaw(lb.Port, "GET /?code=zly&state=inny HTTP/1.1");
+    Check("SEC-20: zły state nie kończy oczekiwania", badState.StartsWith("HTTP/1.1 400") && !wait.IsCompleted, badState.Split('\r')[0]);
+    await SendRaw(lb.Port, "GET /?code=x&state=ok-state HTTP/1.1");
+    string? got = null; Exception? werr = null;
+    try { got = await wait.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception ex) { werr = ex; }
+    Check("SEC-20: kod mimo bezczynnego i zerwanego połączenia, < 2 s", got == "x" && swLb.Elapsed < TimeSpan.FromSeconds(2), $"{got} {werr?.GetType().Name} {swLb.ElapsedMilliseconds} ms");
+    bool refused = false;
+    try { using var late = new System.Net.Sockets.TcpClient(); await late.ConnectAsync(IPAddress.Loopback, lb.Port); }
+    catch (System.Net.Sockets.SocketException) { refused = true; }
+    Check("SEC-20: po kodzie port nie przyjmuje połączeń", refused);
+    idle.Dispose();
+}
+{
+    using var lb = OAuthLoopback.StartIpv4();
+    var wait = lb.WaitForCodeAsync("ok-state", "ok", OnErr, CancellationToken.None);
+    await SendRaw(lb.Port, "GET /?error=access_denied&state=ok-state HTTP/1.1");
+    Exception? werr = null;
+    try { await wait.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception ex) { werr = ex; }
+    Check("SEC-20: error=access_denied z poprawnym state -> wyjątek z onError", werr is InvalidOperationException { Message: "oauth:access_denied" }, werr?.GetType().Name + " " + werr?.Message);
+}
+{
+    using var lb = OAuthLoopback.StartIpv4();
+    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+    var wait = lb.WaitForCodeAsync("ok-state", "ok", OnErr, cts.Token);
+    Exception? werr = null;
+    try { await wait.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception ex) { werr = ex; }
+    Check("SEC-20: anulowanie kończy oczekiwanie", werr is OperationCanceledException, werr?.GetType().Name);
+}
+
+// SEC-21: zajęty [::1]:port nie daje cichego przejścia na sam IPv4
+if (System.Net.Sockets.Socket.OSSupportsIPv6)
+{
+    var squat = new System.Net.Sockets.TcpListener(IPAddress.IPv6Loopback, 0) { ExclusiveAddressUse = true };
+    squat.Start();
+    int taken = ((IPEndPoint)squat.LocalEndpoint).Port;
+    int tries = 0;
+    Exception? ctorErr = null;
+    OAuthLoopback? lbBad = null;
+    try { lbBad = new OAuthLoopback(alsoIpv6: true, portForAttempt: _ => { tries++; return taken; }); }
+    catch (Exception ex) { ctorErr = ex; }
+    Check("SEC-21: zajęty ::1 -> IOException po wszystkich próbach, bez samego IPv4",
+        lbBad == null && ctorErr is System.IO.IOException && tries == OAuthLoopback.MaxAttempts, $"{ctorErr?.GetType().Name} tries={tries}");
+    lbBad?.Dispose();
+    int calls = 0;
+    using (var lbRetry = new OAuthLoopback(alsoIpv6: true, portForAttempt: a => { calls++; return a < 3 ? taken : 0; }))
+        Check("SEC-21: po zajętym porcie próbuje inny", lbRetry.Port != taken && calls == 4, $"port={lbRetry.Port} calls={calls}");
+    squat.Stop();
+    using var lbOk = OAuthLoopback.StartDualStack();
+    bool v4ok = false, v6ok = false;
+    try { using var c = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetwork); await c.ConnectAsync(IPAddress.Loopback, lbOk.Port); v4ok = true; } catch { }
+    try { using var c = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetworkV6); await c.ConnectAsync(IPAddress.IPv6Loopback, lbOk.Port); v6ok = true; } catch { }
+    Check("SEC-21: wolny ::1 -> oba listenery na tym samym porcie", v4ok && v6ok, $"v4={v4ok} v6={v6ok}");
+}
+
+// SEC-35: RECURRENCE-ID na skraju zakresu dat nie może wywrócić GetEvents całego kalendarza
+foreach (var rid in new[] { "RECURRENCE-ID;TZID=Pacific/Kiritimati:00010101T000000", "RECURRENCE-ID:99991231T235959Z", "RECURRENCE-ID;TZID=Pacific/Pago_Pago:99991231T235959", "RECURRENCE-ID;TZID=Europe/Warsaw:20260329T023000" })
+{
+    var icsRid = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ok\r\nDTSTART:20261110T100000Z\r\nSUMMARY:Zwykłe\r\nEND:VEVENT\r\n" +
+                 "BEGIN:VEVENT\r\nUID:r\r\n" + rid + "\r\nDTSTART:20261111T100000Z\r\nSUMMARY:Nadpisane\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    Exception? gerr = null; int cnt = -1;
+    try { cnt = IcsCalendar.Parse(icsRid).GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count(e => e.Uid == "ok"); } catch (Exception ex) { gerr = ex; }
+    Check($"SEC-35: {rid} nie przerywa GetEvents", gerr == null && cnt == 1, gerr?.GetType().Name + " " + gerr?.Message);
+}
+
+// SEC-36: kolory tylko #RRGGBB
+Check("SEC-36: ContextColor z URI -> domyślny", SafeColor.Normalize("ContextColor file://x/p.icc 1,0,0,0") == "#039BE5");
+Check("SEC-36: #a1b2c3 -> #A1B2C3", SafeColor.Normalize("#a1b2c3") == "#A1B2C3");
+Check("SEC-36: sc#1,0,0,0 -> domyślny", SafeColor.Normalize("sc#1,0,0,0") == "#039BE5");
+Check("SEC-36: nazwa koloru -> domyślny", SafeColor.Normalize("Red") == "#039BE5" && SafeColor.Normalize(null) == "#039BE5");
+Check("SEC-36: Rgb", SafeColor.Rgb("#A1B2C3") == ((byte)0xA1, (byte)0xB2, (byte)0xC3));
+{
+    var st = new AppSettings();
+    st.Calendars.Add(new CalendarConfig { Color = "ContextColor file://attacker/share/p.icc 1,0,0,0" });
+    st.Google = new GoogleAccountConfig();
+    st.Google.Calendars.Add(new GoogleCalendarSelection { Color = "#00ff00" });
+    st.Microsoft = new MicrosoftAccountConfig();
+    st.Microsoft.Calendars.Add(new GoogleCalendarSelection { Color = "sc#1,0,0,0" });
+    SafeColor.NormalizeAll(st);
+    Check("SEC-36: NormalizeAll", st.Calendars[0].Color == "#039BE5" && st.Google.Calendars[0].Color == "#00FF00" && st.Microsoft.Calendars[0].Color == "#039BE5");
+}
+Check("SEC-36: Graph ColorOf odrzuca nie-hex", MicrosoftCalendarClient.ColorOf("ContextColor x", "lightBlue") == "#0078D4" && MicrosoftCalendarClient.ColorOf("#abcdef", null) == "#ABCDEF");
+
+// SEC-34: UpdateCheck czyta najwyżej 2 MB, także bez Content-Length
+{
+    var big = new CountingStream(System.Text.Encoding.ASCII.GetBytes("[" + new string(' ', 3 * 1024 * 1024) + "]"));
+    var upHttp = new HttpClient(new RedirectHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(big) }));
+    Exception? uerr = null;
+    try { await UpdateCheck.FetchNewerAsync(upHttp, "1.0.0", CancellationToken.None); } catch (Exception ex) { uerr = ex; }
+    Check("SEC-34: 3 MB chunked -> FormatException po przekroczeniu 2 MB", uerr is FormatException && big.BytesRead <= UpdateCheck.MaxBytes + 64 * 1024, $"{uerr?.GetType().Name} {big.BytesRead} B");
+    var okRel = "[{\"tag_name\":\"v1.4.0\",\"draft\":false,\"prerelease\":false},{\"tag_name\":\"v1.3.0\"}]";
+    var okHandler = new RedirectHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new CountingStream(System.Text.Encoding.UTF8.GetBytes(okRel))) });
+    var newer = await UpdateCheck.FetchNewerAsync(new HttpClient(okHandler), "1.3.0", CancellationToken.None);
+    Check("SEC-34: poprawna odpowiedź z kilkoma wydaniami", newer == "1.4.0" && okHandler.Requested[0].Query.Contains("per_page=10"), newer);
+}
+// SEC-37: User-Agent z wersją tylko w zapytaniu o aktualizacje
+{
+    HttpRequestMessage? seen = null;
+    var uaHandler = new LambdaHandler(r => { seen = r; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") }; });
+    var uaHttp = new HttpClient(uaHandler);
+    uaHttp.DefaultRequestHeaders.UserAgent.ParseAdd("TrayDay");
+    await UpdateCheck.FetchNewerAsync(uaHttp, "1.3.0", CancellationToken.None);
+    Check("SEC-37: zapytanie o wydania ma TrayDay/1.3.0", seen?.Headers.UserAgent.ToString() == "TrayDay/1.3.0", seen?.Headers.UserAgent.ToString());
+    var icsUa = new IcsCalendarSource("u", "U", "#000000", () => "https://203.0.113.10/cal.ics", new MemCache(), uaHttp);
+    await icsUa.LoadAsync(CancellationToken.None);
+    Check("SEC-37: zapytanie do serwera iCal ma User-Agent bez wersji", seen?.Headers.UserAgent.ToString() == "TrayDay", seen?.Headers.UserAgent.ToString());
+}
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -243,4 +633,99 @@ class StubHandler : HttpMessageHandler
         Task.FromResult(_body == null
             ? new HttpResponseMessage(HttpStatusCode.NotFound)
             : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_body) });
+}
+
+/// <summary>Odpowiada 200 i wysyła „BEGIN:VCALENDAR”, a potem nigdy nie kończy odczytu.</summary>
+class HangingHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new HangingStream()) });
+
+    private sealed class HangingStream : System.IO.Stream
+    {
+        private bool _sent;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (!_sent)
+            {
+                _sent = true;
+                var head = System.Text.Encoding.ASCII.GetBytes("BEGIN:VCALENDAR\r\n");
+                head.CopyTo(buffer);
+                return head.Length;
+            }
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}
+
+/// <summary>Źródło, które nigdy nie kończy pobierania i ignoruje token.</summary>
+class ForeverSource : ICalendarSource
+{
+    public string Id => "forever";
+    public string Name => "Wisi";
+    public string Color => "#000000";
+    public string? LastError => null;
+    public bool FromCache => false;
+    public Task<IEventProvider> LoadAsync(CancellationToken ct) => new TaskCompletionSource<IEventProvider>().Task;
+}
+
+class CountingSource : ICalendarSource
+{
+    public int Loads;
+    public string Id => "ok";
+    public string Name => "OK";
+    public string Color => "#FFFFFF";
+    public string? LastError => null;
+    public bool FromCache => false;
+    public Task<IEventProvider> LoadAsync(CancellationToken ct)
+    {
+        Loads++;
+        return Task.FromResult<IEventProvider>(IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ok\r\nDTSTART:20261110T090000Z\r\nSUMMARY:OK\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"));
+    }
+}
+
+/// <summary>Zapisuje adresy żądań i odpowiada według funkcji (przekierowania SEC-15).</summary>
+class RedirectHandler : HttpMessageHandler
+{
+    private readonly Func<Uri, HttpResponseMessage> _respond;
+    public readonly List<Uri> Requested = new();
+    public RedirectHandler(Func<Uri, HttpResponseMessage> respond) => _respond = respond;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Requested.Add(request.RequestUri!);
+        return Task.FromResult(_respond(request.RequestUri!));
+    }
+}
+
+/// <summary>Strumień liczący przeczytane bajty (SEC-16).</summary>
+class CountingStream : System.IO.MemoryStream
+{
+    public long BytesRead;
+    public CountingStream(byte[] data) : base(data) { }
+    public override bool CanSeek => false; // bez Content-Length, jak odpowiedź chunked
+    public override int Read(byte[] buffer, int offset, int count) { var n = base.Read(buffer, offset, Math.Min(count, 4096)); BytesRead += n; return n; }
+    // przez tablicę i base.Read(byte[]): MemoryStream.Read(Span) w klasie pochodnej woła wirtualne Read(byte[]), co liczyłoby bajty dwa razy
+    public override int Read(Span<byte> buffer) { var tmp = new byte[Math.Min(buffer.Length, 4096)]; var n = base.Read(tmp, 0, tmp.Length); tmp.AsSpan(0, n).CopyTo(buffer); BytesRead += n; return n; }
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => ValueTask.FromResult(Read(buffer.Span));
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+}
+
+/// <summary>Handler z funkcją odpowiedzi; zapytanie widać przed wysłaniem (nagłówki domyślne już dodane).</summary>
+class LambdaHandler : HttpMessageHandler
+{
+    private readonly Func<HttpRequestMessage, HttpResponseMessage> _respond;
+    public LambdaHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) => _respond = respond;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => Task.FromResult(_respond(request));
 }

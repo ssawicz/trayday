@@ -20,6 +20,8 @@ namespace CalendarFlyout.Win
         private readonly HttpClient _http;
         private readonly ITextCache _cache;
         private MicrosoftCalendarClient? _client;
+        /// <summary>Zmiana konta unieważnia operacje w tle rozpoczęte wcześniej (SEC-06, SEC-13).</summary>
+        private readonly AccountGeneration _gen = new();
 
         public MicrosoftHub(AppSettings settings, SettingsStore store, HttpClient http, ITextCache cache)
         {
@@ -36,6 +38,8 @@ namespace CalendarFlyout.Win
         public bool HasBuiltInClientId => MicrosoftAuth.IsValidClientId(MicrosoftAuth.DefaultClientId);
         public bool IsConnected => MicrosoftAuth.IsValidClientId(ClientId) && !string.IsNullOrEmpty(_settings.Microsoft?.ProtectedRefreshToken);
         public string? AccountName => _settings.Microsoft?.AccountName;
+        /// <summary>Typ konta do wyboru strony odbierania zgody (SEC-31).</summary>
+        public bool? IsPersonal => _settings.Microsoft?.IsPersonal;
         public IReadOnlyList<GoogleCalendarSelection> Calendars => _settings.Microsoft?.Calendars ?? new List<GoogleCalendarSelection>();
 
         /// <summary>Zapamiętuje własny identyfikator aplikacji (pusty = wbudowany). Zmiana wymaga ponownego logowania.</summary>
@@ -46,11 +50,24 @@ namespace CalendarFlyout.Win
             if (id == MicrosoftAuth.DefaultClientId) id = null;
             if (id == _settings.Microsoft?.ClientId) return;
             var acc = Account;
-            acc.ClientId = id;
+            _gen.Change(() =>
+            {
+                acc.ClientId = id;
+                ClearLocalData(acc); // token, kalendarze i pamięć podręczna starego konta
+            });
+            _store.Save(_settings);
+        }
+
+        /// <summary>Usuwa z komputera token, listę kalendarzy i pobrane wydarzenia konta. Wołane pod blokadą generacji.</summary>
+        private void ClearLocalData(MicrosoftAccountConfig acc)
+        {
+            foreach (var c in acc.Calendars) _cache.Delete("m:" + c.Id);
+            if (_cache is DpapiFileCache files) files.DeleteSource('m'); // także pliki kalendarzy spoza bieżącej listy
             acc.ProtectedRefreshToken = "";
             acc.AccountName = null;
+            acc.IsPersonal = null;
+            acc.Calendars.Clear();
             _client = null;
-            _store.Save(_settings);
         }
 
         private MicrosoftCalendarClient Client
@@ -59,19 +76,32 @@ namespace CalendarFlyout.Win
             {
                 if (_client != null) return _client;
                 if (!MicrosoftAuth.IsValidClientId(ClientId)) throw new MicrosoftAuthException("brak identyfikatora aplikacji Microsoft", needsReconnect: true);
+                var gen = _gen.Current;
                 var auth = new MicrosoftAuth(ClientId, _http,
-                    () => Dpapi.TryUnprotectString(_settings.Microsoft?.ProtectedRefreshToken),
-                    SaveRotatedRefreshToken);
+                    () => _gen.IsCurrent(gen) ? Dpapi.TryUnprotectString(_settings.Microsoft?.ProtectedRefreshToken) : null,
+                    (oldRt, newRt) => SaveRotatedRefreshToken(gen, oldRt, newRt));
                 return _client = new MicrosoftCalendarClient(auth, _http);
             }
         }
 
-        private void SaveRotatedRefreshToken(string refresh)
+        /// <summary>
+        /// Wołane z wątku w tle po rotacji tokenu. Token trafia do ustawień tylko z bieżącej generacji konta
+        /// (nie po „Rozłącz” ani po zalogowaniu innym kontem), a sam zapis pliku idzie przez wątek UI,
+        /// żeby serializacja ustawień nie ścigała się ze zmianami list w UI.
+        /// </summary>
+        private void SaveRotatedRefreshToken(int gen, string oldRt, string newRt)
         {
             try
             {
-                Account.ProtectedRefreshToken = Dpapi.ProtectString(refresh);
-                _store.Save(_settings);
+                bool applied = _gen.TryRotate(gen,
+                    () => Dpapi.TryUnprotectString(_settings.Microsoft?.ProtectedRefreshToken),
+                    oldRt,
+                    () => _settings.Microsoft!.ProtectedRefreshToken = Dpapi.ProtectString(newRt));
+                if (!applied) return;
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { _store.SaveIfLoaded(_settings); } catch (Exception ex) { ErrorLog.Write(ex); }
+                }));
             }
             catch (Exception ex) { ErrorLog.Write(ex); }
         }
@@ -80,9 +110,13 @@ namespace CalendarFlyout.Win
         {
             var signIn = await MicrosoftAuth.AuthorizeInteractiveAsync(ClientId, _http, OpenAuthPage, ct);
             var acc = Account;
-            acc.ProtectedRefreshToken = Dpapi.ProtectString(signIn.RefreshToken);
-            acc.AccountName = signIn.AccountName;
-            _client = null;
+            _gen.Change(() =>
+            {
+                acc.ProtectedRefreshToken = Dpapi.ProtectString(signIn.RefreshToken);
+                acc.AccountName = signIn.AccountName;
+                acc.IsPersonal = signIn.IsPersonal;
+                _client = null;
+            });
             _store.Save(_settings);
             await SyncCalendarListAsync(ct);
         }
@@ -110,6 +144,7 @@ namespace CalendarFlyout.Win
             var c = Account.Calendars.FirstOrDefault(x => x.Id == calendarId);
             if (c == null) return;
             c.Enabled = enabled;
+            if (!enabled) _cache.Delete("m:" + calendarId);
             _store.Save(_settings);
         }
 
@@ -118,8 +153,9 @@ namespace CalendarFlyout.Win
             if (!IsConnected) yield break;
             MicrosoftCalendarClient client;
             try { client = Client; } catch { yield break; }
+            var isCurrent = _gen.Snapshot();
             foreach (var c in Calendars.Where(c => c.Enabled))
-                yield return new MicrosoftCalendarSource(c.Id, c.Name, c.Color, client, _cache);
+                yield return new MicrosoftCalendarSource(c.Id, c.Name, c.Color, client, _cache, isCurrent);
         }
 
         /// <summary>
@@ -129,12 +165,13 @@ namespace CalendarFlyout.Win
         public void Disconnect()
         {
             var acc = Account;
-            foreach (var c in acc.Calendars) _cache.Delete("m:" + c.Id);
-            acc.ProtectedRefreshToken = "";
-            acc.AccountName = null;
-            acc.Calendars.Clear();
-            _client = null;
+            // nowa generacja: trwające odświeżanie nie zapisze już tokenu ani pamięci podręcznej
+            _gen.Change(() => ClearLocalData(acc));
+            // klucze pokazanych przypomnień też dotyczą wydarzeń tego konta
+            _settings.ShownReminders.Clear();
+            _settings.RemindersSince = DateTime.Now;
             _store.Save(_settings);
+            _store.PurgeBackups();
         }
 
         private static void OpenAuthPage(string url)

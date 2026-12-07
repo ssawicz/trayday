@@ -22,7 +22,9 @@ VersionInfoDescription=Instalator {#AppName}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-DisableDirPage=auto
+; Tylko %LOCALAPPDATA%\Programs: katalog wybrany ręcznie (np. C:\TrayDay) mógłby być zapisywalny dla innych kont,
+; a exe startuje z autostartu (SEC-22).
+DisableDirPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -54,14 +56,19 @@ Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 [CustomMessages]
 pl.AutoStartTask=Uruchamiaj razem z Windows
 pl.LaunchApp=Uruchom {#AppName}
-pl.RemoveData=Usunąć także ustawienia programu?%n%nSą tam zaszyfrowane adresy kalendarzy, połączenie z kontem Google i pamięć podręczna wydarzeń.%nWybierz „Nie”, jeśli zamierzasz zainstalować program ponownie.
+pl.RemoveData=Usunąć także ustawienia programu?%n%nTokeny kont Google i Microsoft, tajne adresy kalendarzy i pobrane wydarzenia zostały już usunięte (dostęp w Google unieważniony). Zostały nazwy i kolory kalendarzy oraz preferencje.%nSamo usunięcie plików nie odbiera dostępu w Microsoft: zrób to na stronie konta Microsoft.%nWybierz „Nie”, jeśli zamierzasz zainstalować program ponownie.
+
+pl.AdminWarning=Instalator działa jako administrator. TrayDay instaluje się tylko dla bieżącego konta i nie potrzebuje tych uprawnień.%n%nZalecane: zamknij instalator i uruchom go zwykłym dwuklikiem. Kontynuować?
+pl.WrongDir=TrayDay instaluje się tylko w folderze %1\Programs. Odinstaluj starszą wersję w Ustawieniach Windows (Aplikacje) i zainstaluj program ponownie.
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStartTask}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+; Exe i natywne biblioteki WPF obok niego. Bez IncludeNativeLibrariesForSelfExtract, które wypakowywało je do
+; %TEMP%\.net i ładowało stamtąd bez sprawdzania (SEC-24).
+Source: "{#SourceDir}\*"; Excludes: "*.pdb"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -72,20 +79,44 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "CalendarFlyout"; ValueData: """{app}\{#AppExe}"""; Tasks: autostart
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
+; Nie uruchamiamy programu z instalatora działającego jako administrator: dostałby pełny token (SEC-23).
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: not IsAdmin
 
 [Code]
 procedure StopRunningApp();
 var
   Code: Integer;
 begin
-  { Program siedzi w zasobniku bez okna, więc zamykamy go wprost. }
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  { Program siedzi w zasobniku bez okna, więc zamykamy go wprost. Tylko procesy bieżącego konta:
+    instalator uruchomiony jako administrator nie może zamykać TrayDay innych zalogowanych osób (SEC-38). }
+  Exec(ExpandConstant('{sys}\taskkill.exe'),
+    '/F /IM {#AppExe} /FI "USERNAME eq ' + GetUserNameString + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(300);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  if IsAdmin and not WizardSilent then
+    Result := MsgBox(CustomMessage('AdminWarning'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+function IsUnderLocalAppData(Dir: String): Boolean;
+var
+  Base: String;
+begin
+  Base := Lowercase(AddBackslash(ExpandConstant('{localappdata}')));
+  Result := Pos(Base, Lowercase(AddBackslash(Dir))) = 1;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  { Także przy aktualizacji starszej instalacji z innego katalogu i w trybie cichym (SEC-22). }
+  if not IsUnderLocalAppData(ExpandConstant('{app}')) then
+  begin
+    Result := FmtMessage(CustomMessage('WrongDir'), [ExpandConstant('{localappdata}')]);
+    exit;
+  end;
   StopRunningApp();
   Result := '';
 end;
@@ -103,14 +134,28 @@ begin
   Result := True;
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+{ Usunięcie katalogów z danymi: /PURGE w wierszu poleceń (także przy cichej deinstalacji) albo „Tak” w pytaniu. }
+function ShouldPurge(): Boolean;
 begin
+  Result := (Pos('/PURGE', Uppercase(GetCmdTail)) > 0) or
+    ((not UninstallSilent) and (MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { Exe jeszcze istnieje: unieważnij token Google i usuń sekrety niezależnie od odpowiedzi na pytanie
+      o ustawienia, także przy cichej deinstalacji. Program zatrzymał już InitializeUninstall. }
+    Exec(ExpandConstant('{app}\{#AppExe}'), '--purge-secrets', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
   if CurUninstallStep = usPostUninstall then
   begin
     { Wpis autostartu mógł też ustawić sam program. }
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CalendarFlyout');
-    if (not UninstallSilent) and
-       (MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+    if ShouldPurge() then
     begin
       DelTree(ExpandConstant('{userappdata}\CalendarFlyout'), True, True, True);
       DelTree(ExpandConstant('{localappdata}\CalendarFlyout'), True, True, True);

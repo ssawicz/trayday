@@ -122,7 +122,7 @@ namespace CalendarFlyout.Win
             _icon.ShowBalloonTip(timeoutMs, Trim(title, 63), Trim(text, 255), ToolTipIcon.None);
         }
 
-        private static string Trim(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+        private static string Trim(string s, int max) => Core.TextSanitizer.Truncate(s, max); // bez rozcinania surogatów
 
         private static GraphicsPath RoundedRect(Rectangle r, int radius)
         {

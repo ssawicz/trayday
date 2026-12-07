@@ -94,7 +94,7 @@ namespace CalendarFlyout.UI
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = padded ? new Thickness(0, 4, 0, 4) : new Thickness(0) };
             row.Children.Add(new Border { Style = (Style)Application.Current.FindResource("CalendarBar"), Background = SafeBrush(color), Opacity = active ? 1 : 0.4 });
-            var title = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center };
+            var title = new TextBlock { Text = TextSanitizer.Clean(name, singleLine: true, max: 100), VerticalAlignment = VerticalAlignment.Center };
             title.SetResourceReference(TextBlock.ForegroundProperty, active ? "TextFillColorPrimaryBrush" : "TextFillColorTertiaryBrush");
             row.Children.Add(title);
             if (note != null)
@@ -183,13 +183,16 @@ namespace CalendarFlyout.UI
         private async void Delete_Click(object sender, RoutedEventArgs e)
         {
             if (_editing == null) return;
-            var r = MessageBox.Show(this, $"Usunąć kalendarz „{_editing.Name}”? Zapisany adres i pamięć podręczna zostaną skasowane.",
+            var r = MessageBox.Show(this, $"Usunąć kalendarz „{TextSanitizer.Clean(_editing.Name, singleLine: true, max: 100)}”? Zapisany adres i pamięć podręczna zostaną skasowane.",
                 "Usuń kalendarz", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) return;
 
             _settings.Calendars.Remove(_editing);
             _cache.Delete(_editing.Id);
+            _settings.ShownReminders.Clear();
+            _settings.RemindersSince = DateTime.Now;
             _store.Save(_settings);
+            _store.PurgeBackups();
             RefreshList();
             if (_settings.Calendars.Count > 0) CalList.SelectedIndex = 0; else StartNew();
             await _onChanged();
@@ -243,8 +246,10 @@ namespace CalendarFlyout.UI
 
         private static Brush SafeBrush(string hex)
         {
-            try { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); }
-            catch { return Brushes.Gray; }
+            // tylko #RRGGBB (SEC-36)
+            if (SafeColor.Normalize(hex, "").Length == 0) return Brushes.Gray;
+            var (r, g, b) = SafeColor.Rgb(hex);
+            return new SolidColorBrush(Color.FromRgb(r, g, b));
         }
     }
 }

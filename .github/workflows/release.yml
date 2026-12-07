@@ -19,6 +19,10 @@ on:
       - src/CalendarFlyout/CalendarFlyout.csproj
 permissions:
   contents: read
+# Jedno wydanie naraz; kolejne czeka, zamiast ścigać się o tag (SEC-39).
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && 'publish' || github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
@@ -28,17 +32,20 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 10.0.x
-      # Skrypt instalatora używa stylu "modern dynamic windows11" i obrazków DynamicDark (Inno Setup 6.7+),
-      # a obraz windows-latest może mieć starszą wersję albo żadnej. Pliki Inno Setup nie mają numeru wersji
-      # do sprawdzenia, więc zawsze aktualizujemy do najnowszej; starszy kompilator i tak przerwie budowę
-      # na nieznanym ustawieniu, zanim cokolwiek zostanie opublikowane.
-      - name: Inno Setup (najnowszy)
+          global-json-file: global.json
+      # Skrypt instalatora używa stylu "modern dynamic windows11" i obrazków DynamicDark (Inno Setup 6.7+).
+      # Kompilator wkleja własny stub Setup do instalatora, który potem atestujemy, więc wersja jest przypięta
+      # i sprawdzana; zmiana wersji tylko świadomie, w osobnym PR (SEC-28). Ta sama wersja jest w installer.cmd i README.
+      - name: Inno Setup (przypięty)
         shell: pwsh
+        env:
+          INNO_VERSION: 6.7.1
         run: |
-          choco upgrade innosetup --yes --no-progress
+          choco install innosetup --version=$env:INNO_VERSION --yes --no-progress --allow-downgrade --force
           if ($LASTEXITCODE -ne 0) { throw "Instalacja Inno Setup nie powiodła się" }
-          choco list innosetup
+          $v = choco list innosetup --exact --limit-output
+          if ($v -ne "innosetup|$env:INNO_VERSION") { throw "Nieoczekiwana wersja Inno Setup: $v" }
+          Write-Host "Inno Setup $v"
       - name: Budowa instalatora
         shell: cmd
         run: installer.cmd
@@ -133,3 +140,11 @@ jobs:
           fi
           gh release upload "$tag" dist/* --clobber
           gh release edit "$tag" --draft=false
+          # Tag powstaje przy publikacji; gdyby ktoś w międzyczasie założył go na innym commicie,
+          # wydanie wraca do szkicu (SEC-39).
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
+          if [ "$actual" != "$GITHUB_SHA" ]; then
+            gh release edit "$tag" --draft=true
+            echo "Tag $tag wskazuje na $actual, a nie na $GITHUB_SHA; wydanie cofnięte do szkicu" >&2
+            exit 1
+          fi

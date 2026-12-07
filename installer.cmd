@@ -15,7 +15,7 @@ for %%P in ("%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" "%ProgramFiles(x86)%
 )
 if not defined ISCC (
     echo Brak Inno Setup 6. Zainstaluj poleceniem:
-    echo     winget install JRSoftware.InnoSetup --scope user
+    echo     winget install JRSoftware.InnoSetup --version 6.7.1 --scope user
     exit /b 1
 )
 
@@ -31,8 +31,9 @@ if not defined VERSION (
 echo Buduje TrayDay %VERSION% z wbudowanym .NET...
 if exist dist-installer rmdir /s /q dist-installer
 dotnet publish src\CalendarFlyout\CalendarFlyout.csproj -c Release -r win-x64 --self-contained true ^
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true ^
-    -p:DebugType=none -o dist-installer
+    -p:PublishSingleFile=true -p:DebugType=none -o dist-installer
+rem Natywne DLL WPF zostaja obok exe (bez IncludeNativeLibrariesForSelfExtract): inaczej host .NET
+rem wypakowuje je do %%TEMP%%\.net i laduje stamtad bez sprawdzania (SEC-24).
 if errorlevel 1 goto :fail
 
 echo.
