@@ -54,7 +54,7 @@ Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 [CustomMessages]
 pl.AutoStartTask=Uruchamiaj razem z Windows
 pl.LaunchApp=Uruchom {#AppName}
-pl.RemoveData=Usunąć także ustawienia programu?%n%nSą tam zaszyfrowane adresy kalendarzy, połączenie z kontem Google i pamięć podręczna wydarzeń.%nWybierz „Nie”, jeśli zamierzasz zainstalować program ponownie.
+pl.RemoveData=Usunąć także ustawienia programu?%n%nTokeny kont Google i Microsoft, tajne adresy kalendarzy i pobrane wydarzenia zostały już usunięte (dostęp w Google unieważniony). Zostały nazwy i kolory kalendarzy oraz preferencje.%nSamo usunięcie plików nie odbiera dostępu w Microsoft: zrób to na stronie konta Microsoft.%nWybierz „Nie”, jeśli zamierzasz zainstalować program ponownie.
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStartTask}"
@@ -103,14 +103,28 @@ begin
   Result := True;
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+{ Usunięcie katalogów z danymi: /PURGE w wierszu poleceń (także przy cichej deinstalacji) albo „Tak” w pytaniu. }
+function ShouldPurge(): Boolean;
 begin
+  Result := (Pos('/PURGE', Uppercase(GetCmdTail)) > 0) or
+    ((not UninstallSilent) and (MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { Exe jeszcze istnieje: unieważnij token Google i usuń sekrety niezależnie od odpowiedzi na pytanie
+      o ustawienia, także przy cichej deinstalacji. Program zatrzymał już InitializeUninstall. }
+    Exec(ExpandConstant('{app}\{#AppExe}'), '--purge-secrets', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
   if CurUninstallStep = usPostUninstall then
   begin
     { Wpis autostartu mógł też ustawić sam program. }
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CalendarFlyout');
-    if (not UninstallSilent) and
-       (MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+    if ShouldPurge() then
     begin
       DelTree(ExpandConstant('{userappdata}\CalendarFlyout'), True, True, True);
       DelTree(ExpandConstant('{localappdata}\CalendarFlyout'), True, True, True);

@@ -42,7 +42,7 @@ Program trafia do `%LOCALAPPDATA%\Programs\TrayDay`, dostaje skrót w menu Start
 
 Instalator nie ma podpisu cyfrowego, dlatego SmartScreen może pokazać „System Windows ochronił ten komputer”. Kliknij „Więcej informacji”, a potem „Uruchom mimo to”. Możesz też zbudować program ze źródeł (punkt 6).
 
-Program odinstalujesz w Ustawieniach Windows, w sekcji Aplikacje. Deinstalator zapyta, czy usunąć też ustawienia; domyślnie zostają.
+Program odinstalujesz w Ustawieniach Windows, w sekcji Aplikacje. Deinstalator zawsze unieważnia token Google i usuwa z komputera tokeny kont, tajne adresy iCal i pobrane wydarzenia, także przy cichej deinstalacji. Potem pyta, czy usunąć też pozostałe ustawienia (nazwy i kolory kalendarzy, preferencje); domyślnie zostają. Przy cichej deinstalacji usunie je parametr `/PURGE` (np. `unins000.exe /VERYSILENT /PURGE`). Dostęp aplikacji w Microsoft odbiera się na stronie konta Microsoft.
 
 ### Sprawdzenie pobranego pliku
 

@@ -41,9 +41,18 @@ namespace CalendarFlyout
         private GoogleHub _google = null!;
         private MicrosoftHub _microsoft = null!;
 
+        /// <summary>Wywołanie z deinstalatora: unieważnij i usuń sekrety, bez ikony i okien.</summary>
+        internal const string PurgeSecretsSwitch = "--purge-secrets";
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+
+            if (e.Args.Any(a => string.Equals(a, PurgeSecretsSwitch, StringComparison.OrdinalIgnoreCase)))
+            {
+                _ = PurgeSecretsAndExitAsync();
+                return;
+            }
 
             // jedna instancja; druga tylko prosi pierwszą o pokazanie okna
             _mutex = new Mutex(true, InstanceName, out _ownsMutex);
@@ -60,16 +69,7 @@ namespace CalendarFlyout
             DispatcherUnhandledException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.Handled = true; };
             TaskScheduler.UnobservedTaskException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.SetObserved(); };
 
-            _http = new HttpClient(new SocketsHttpHandler
-            {
-                AllowAutoRedirect = true,           // https -> http nie jest śledzone przez .NET
-                MaxAutomaticRedirections = 5,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-                ConnectTimeout = TimeSpan.FromSeconds(15),
-                AutomaticDecompression = System.Net.DecompressionMethods.All,
-            })
-            { Timeout = TimeSpan.FromSeconds(30) };
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd($"TrayDay/{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Patch}");
+            _http = CreateHttpClient();
 
             _store = new SettingsStore();
             _settings = _store.Load();
@@ -126,6 +126,49 @@ namespace CalendarFlyout
 
             _ = RefreshAsync();
             if (_settings.Calendars.Count == 0 && !_google.IsConnected && !_microsoft.IsConnected) OpenSettings();
+        }
+
+        private static HttpClient CreateHttpClient()
+        {
+            var http = new HttpClient(new SocketsHttpHandler
+            {
+                AllowAutoRedirect = true,           // https -> http nie jest śledzone przez .NET
+                MaxAutomaticRedirections = 5,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+                ConnectTimeout = TimeSpan.FromSeconds(15),
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+            })
+            { Timeout = TimeSpan.FromSeconds(30) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"TrayDay/{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Patch}");
+            return http;
+        }
+
+        /// <summary>
+        /// Deinstalacja (SEC-14): unieważnia token Google, usuwa tokeny Google i Microsoft, dane klienta OAuth,
+        /// tajne adresy iCal, pamięć podręczną i kopie ustawień. Preferencje (nazwy kalendarzy, kolory) zostają,
+        /// jeśli użytkownik nie wybrał usunięcia ustawień.
+        /// </summary>
+        private async Task PurgeSecretsAndExitAsync()
+        {
+            try
+            {
+                using var http = CreateHttpClient();
+                var store = new SettingsStore();
+                var settings = store.Load();
+                var cache = new DpapiFileCache();
+                if (!store.LoadFailed)
+                {
+                    try { await new GoogleHub(settings, store, http, cache).DisconnectAsync(); } catch (Exception ex) { ErrorLog.Write(ex); }
+                    try { new MicrosoftHub(settings, store, http, cache).Disconnect(); } catch (Exception ex) { ErrorLog.Write(ex); }
+                    if (settings.Google != null) settings.Google.ProtectedClient = "";
+                    foreach (var c in settings.Calendars) c.ProtectedUrl = "";
+                    store.Save(settings);
+                }
+                store.PurgeBackups();
+                try { System.IO.Directory.Delete(AppPaths.Cache, recursive: true); } catch (Exception ex) { ErrorLog.Write(ex); }
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
+            finally { Shutdown(); }
         }
 
         private void ApplySources()

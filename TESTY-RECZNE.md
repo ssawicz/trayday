@@ -19,6 +19,7 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Pobrany instalator zgadza się z `SHA256SUMS` (`Get-FileHash TrayDay-Setup-<wersja>.exe`), a `gh attestation verify TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday` potwierdza pochodzenie.
 - [ ] Instalacja nowej wersji na starszą, gdy program działa: instalator zamyka program, ustawienia i kalendarze zostają.
 - [ ] Odinstalowanie: pytanie o usunięcie ustawień; „Nie” zostawia `%APPDATA%\CalendarFlyout`, „Tak” usuwa oba katalogi. Wpis autostartu znika w obu przypadkach.
+- [ ] SEC-14: po połączeniu Google i Microsoft i dodaniu adresu iCal uruchom `unins000.exe /VERYSILENT`: pozostały `settings.json` nie ma niepustych pól `Protected*`, aplikacja znika z myaccount.google.com/connections, katalogu `cache` nie ma. Przy `unins000.exe /VERYSILENT /PURGE` oba katalogi `CalendarFlyout` są usunięte.
 - [ ] Na czystym systemie bez .NET program startuje (instalator ma .NET w środku).
 
 ## Start i panel
