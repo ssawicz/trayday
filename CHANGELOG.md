@@ -2,9 +2,11 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
-## Niewydane
+## 1.4.0 - 2026-12-07
 
-Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wydaniem tę sekcję trzeba przemianować na `## <wersja> - <data>`.
+Wydanie z poprawkami z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Nie ma nowych funkcji; zmienia się obsługa danych od obcych osób (pliki iCal, zaproszenia), przechowywanie tokenów, instalator i proces wydań.
+
+Poprawki mają testy automatyczne. Instalatora 1.4.0 (stała ścieżka, ostrzeżenie dla administratora, biblioteki obok programu) i migracji ustawień z 1.3.0 nikt jeszcze nie przeszedł ręcznie; lista jest w `TESTY-RECZNE.md`.
 
 ### Bezpieczeństwo
 
@@ -35,6 +37,19 @@ Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wyd
 - Po „Rozłącz” dla konta Microsoft program proponuje otwarcie strony, na której odbiera się aplikacji dostęp: account.live.com dla kont prywatnych, myapps.microsoft.com dla służbowych i szkolnych (SEC-31). Typ konta jest zapamiętywany przy logowaniu; dla kont połączonych przed tą wersją program pokazuje oba adresy. Odszyfrowane tokeny nie zostają w pośrednich buforach programu.
 - Kolory kalendarzy są przyjmowane tylko w postaci `#RRGGBB`, także przy odczycie `settings.json` (SEC-36). Inna wartość (np. pełna składnia kolorów WPF z adresem profilu ICC) daje kolor domyślny.
 - Podatności bezpieczeństwa zgłasza się prywatnie przez formularz „Report a vulnerability” na karcie Security repozytorium, według nowego pliku `SECURITY.md` (SEC-40). README opisuje politykę podpisywania kodu: projekt złożył wniosek o certyfikat SignPath Foundation, a podpisywane będą tylko pliki z workflow wydania (SEC-27).
+
+### Przed aktualizacją
+
+- Instalator 1.4.0 zastępuje wersję 1.3.0 w miejscu, jeśli była zainstalowana w domyślnym folderze `%LOCALAPPDATA%\Programs\TrayDay`. Instalacja w innym folderze kończy się komunikatem: odinstaluj wtedy starszą wersję i zainstaluj 1.4.0.
+- Przy pierwszym uruchomieniu tokeny kont, dane klienta OAuth i tajne adresy iCal przenoszą się same do `%LOCALAPPDATA%\CalendarFlyout\secrets.json`, bez ponownego logowania. Przy profilu mobilnym na innych komputerach trzeba połączyć konta i wkleić adresy iCal od nowa.
+- Pamięć podręczna wydarzeń jest czyszczona, więc bez sieci panel pokaże wydarzenia dopiero po pierwszym odświeżeniu. Przypomnienia sprzed aktualizacji nie są nadrabiane ani pokazywane drugi raz.
+- TrayDay nie uruchamia się z uprawnieniami administratora. Na koncie administratora z wyłączonym UAC program nie wystartuje.
+- Deinstalacja zawsze usuwa tokeny i tajne adresy iCal, także gdy zostawiasz ustawienia. Po ponownej instalacji trzeba znowu połączyć konta i wkleić adresy.
+
+### Pliki
+
+- `TrayDay-Setup-1.4.0.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku. Bez podpisu cyfrowego (zob. „Podpis cyfrowy” w README).
+- `SHA256SUMS`: suma kontrolna instalatora.
 
 ## 1.3.0 - 2026-12-04
 

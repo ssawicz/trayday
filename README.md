@@ -58,7 +58,7 @@ gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday `
 
 ### Podpis cyfrowy (Code signing policy)
 
-TrayDay ubiega się o darmowy podpis kodu w programie SignPath Foundation (wniosek złożony w grudniu 2026). Wydania do 1.3.0 włącznie nie są podpisane. Po przyznaniu certyfikatu instalator, program i deinstalator będą podpisywane w workflow wydania, a notatki wydania podadzą, od której wersji.
+TrayDay ubiega się o darmowy podpis kodu w programie SignPath Foundation (wniosek złożony w grudniu 2026). Wydania do 1.4.0 włącznie nie są podpisane. Po przyznaniu certyfikatu instalator, program i deinstalator będą podpisywane w workflow wydania, a notatki wydania podadzą, od której wersji.
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
