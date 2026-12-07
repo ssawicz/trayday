@@ -86,3 +86,10 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Zainstalowana starsza wersja ze sprawdzaniem aktualizacji (od 1.1.0) minutę po starcie pokazuje dymek o nowszym wydaniu; kliknięcie dymka i pozycja „Pobierz wersję …” otwierają stronę wydań.
 - [ ] Odznaczenie „Informuj o nowych wersjach” w Ustawieniach: po ponownym uruchomieniu program nie łączy się z api.github.com (np. widać w Monitorze zasobów, karta Sieć).
 - [ ] Bez sieci przy starcie: żadnego komunikatu o błędzie.
+
+## Bezpieczeństwo (audyt 4.12.2026)
+
+Pliki testowe .ics można podać przez lokalny serwer https albo wrzucić jako publiczny plik i dodać jego adres w „Adresy iCal”.
+
+- [ ] SEC-03: plik .ics z 25 000 wydarzeń `DTSTART;VALUE=DATE:00010101` / `DTEND;VALUE=DATE:99991231`: panel otwiera się w mniej niż sekundę, przewijanie miesięcy działa płynnie, agenda pokazuje najwyżej 300 wierszy (50 na dzień) i dopisek „i jeszcze N wydarzeń”.
+- [ ] SEC-01: wydarzenie z opisem z kilku MB znaków `<`: panel, Ustawienia i przypomnienia działają bez zawieszenia, także po ponownym uruchomieniu (dane z pamięci podręcznej).

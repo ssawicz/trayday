@@ -11,7 +11,12 @@ namespace CalendarFlyout.Core
     /// </summary>
     public static class LinkExtractor
     {
-        private static readonly Regex UrlRx = new(@"https://[^\s""'<>\)\]]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // Treść pochodzi od obcych osób: każdy wzorzec ma limit czasu, a wejście jest przycinane,
+        // żeby długi opis nie zawiesił wątku UI.
+        private static readonly TimeSpan RxTimeout = TimeSpan.FromMilliseconds(250);
+        internal const int MaxInput = 32 * 1024;
+
+        private static readonly Regex UrlRx = new(@"https://[^\s""'<>\)\]]+", RegexOptions.IgnoreCase | RegexOptions.Compiled, RxTimeout);
 
         private static readonly string[] MeetingHosts =
         {
@@ -24,12 +29,16 @@ namespace CalendarFlyout.Core
             foreach (var t in texts)
             {
                 if (string.IsNullOrWhiteSpace(t)) continue;
-                var decoded = WebUtility.HtmlDecode(t);
-                foreach (Match m in UrlRx.Matches(decoded))
+                var decoded = WebUtility.HtmlDecode(Cap(t));
+                try
                 {
-                    var url = m.Value.TrimEnd('.', ',', ';', ':');
-                    if (IsAllowedMeetingUrl(url)) return url;
+                    foreach (Match m in UrlRx.Matches(decoded))
+                    {
+                        var url = m.Value.TrimEnd('.', ',', ';', ':');
+                        if (IsAllowedMeetingUrl(url)) return url;
+                    }
                 }
+                catch (RegexMatchTimeoutException) { }
             }
             return null;
         }
@@ -45,17 +54,29 @@ namespace CalendarFlyout.Core
         public static bool LooksLikeUrl(string? s) =>
             !string.IsNullOrWhiteSpace(s) && (s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
 
-        private static readonly Regex BreakRx = new(@"<\s*(br|/p|/div|/li)\s*/?>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex TagRx = new(@"<[^>]+>", RegexOptions.Compiled);
-        private static readonly Regex BlankLinesRx = new(@"\n\s*\n+", RegexOptions.Compiled);
+        private static readonly Regex BreakRx = new(@"<\s*(br|/p|/div|/li)\s*/?>", RegexOptions.IgnoreCase | RegexOptions.Compiled, RxTimeout);
+        // [^<>] zamiast [^>]: tekst z wieloma '<' bez '>' nie daje czasu kwadratowego
+        private static readonly Regex TagRx = new(@"<[^<>]*>", RegexOptions.Compiled, RxTimeout);
+        private static readonly Regex BlankLinesRx = new(@"\n\s*\n+", RegexOptions.Compiled, RxTimeout);
+
+        private static string Cap(string s) => s.Length > MaxInput ? s[..MaxInput] : s;
 
         public static string? StripHtml(string? s)
         {
             if (string.IsNullOrWhiteSpace(s)) return null;
-            var t = BreakRx.Replace(s, "\n");
-            t = TagRx.Replace(t, "");
-            t = WebUtility.HtmlDecode(t);
-            t = BlankLinesRx.Replace(t.Replace("\r", ""), "\n").Trim();
+            s = Cap(s);
+            string t;
+            try
+            {
+                t = BreakRx.Replace(s, "\n");
+                t = TagRx.Replace(t, "");
+                t = WebUtility.HtmlDecode(t);
+                t = BlankLinesRx.Replace(t.Replace("\r", ""), "\n").Trim();
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                t = s.Trim(); // przycięty surowy tekst zamiast zawieszenia wątku UI
+            }
             return t.Length == 0 ? null : t;
         }
     }

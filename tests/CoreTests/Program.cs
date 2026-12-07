@@ -224,6 +224,46 @@ bool badJson = false;
 try { UpdateCheck.NewerVersion("1.0.0", "{\"message\":\"API rate limit exceeded\"}"); } catch (FormatException) { badJson = true; }
 Check("aktualizacja: odpowiedź-błąd API -> FormatException", badJson);
 
+// SEC-01: ReDoS w StripHtml, długie pola i listy dat z obcego .ics
+var redosSw = System.Diagnostics.Stopwatch.StartNew();
+LinkExtractor.StripHtml(new string('<', 200_000));
+redosSw.Stop();
+Check("SEC-01: StripHtml 200 000 x '<' < 200 ms", redosSw.ElapsedMilliseconds < 200, redosSw.ElapsedMilliseconds + " ms");
+var longIcs = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:" + new string('u', 100_000) + "\r\nDTSTART:20261101T090000Z\r\nDTEND:20261101T100000Z\r\nRRULE:FREQ=DAILY\r\n" +
+    "DESCRIPTION:" + new string('<', 2_000_000) + "\r\nSUMMARY:" + new string('x', 100_000) + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+var longCal = IcsCalendar.Parse(longIcs);
+var longSw = System.Diagnostics.Stopwatch.StartNew();
+var longEvents = longCal.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 13));
+longSw.Stop();
+Check("SEC-01: opis 2 mln '<', GetEvents 42 dni < 1 s", longEvents.Count == 42 && longSw.ElapsedMilliseconds < 1000, $"{longEvents.Count} wyst., {longSw.ElapsedMilliseconds} ms");
+Check("SEC-01: UID/SUMMARY/DESCRIPTION przycięte",
+    longCal.Events[0].Summary.Length <= 1024 && longCal.Events[0].Uid!.Length <= 1024 && longCal.Events[0].Description!.Length <= 32_000);
+var rdates = string.Join(",", Enumerable.Repeat("20261110T090000Z", 100_000));
+var rdateCal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:rd\r\nDTSTART:20261101T090000Z\r\nRDATE:" + rdates + "\r\nSUMMARY:R\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+var rdateEvents = rdateCal.GetEvents(new DateTime(2026, 11, 5), new DateTime(2026, 11, 20));
+Check("SEC-01: RDATE 100 000 x ta sama data -> 1 wystąpienie, lista <= 1000",
+    rdateEvents.Count == 1 && rdateCal.Events[0].RDates.Count <= 1000, $"{rdateEvents.Count}, {rdateCal.Events[0].RDates.Count}");
+
+// SEC-02: reguła z setkami BYDAY i nieobsługiwany FREQ nie mogą zawiesić rozwijania
+var bigOrd = string.Join(",", new[] { "MO", "TU", "WE", "TH", "FR", "SA", "SU" }
+    .SelectMany(d => Enumerable.Range(6, 48).SelectMany(o => new[] { $"{o}{d}", $"-{o}{d}" })));
+var yearlyCal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:y\r\nDTSTART;VALUE=DATE:00010101\r\nRRULE:FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=" + bigOrd + "\r\nSUMMARY:Y\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+var ySw = System.Diagnostics.Stopwatch.StartNew();
+yearlyCal.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 13));
+ySw.Stop();
+Check("SEC-02: YEARLY z BYDAY 6..53 od roku 1, GetEvents 42 dni < 1 s", ySw.ElapsedMilliseconds < 1000, ySw.ElapsedMilliseconds + " ms");
+var hourlyCal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:h\r\nDTSTART:19000101T090000Z\r\nRRULE:FREQ=HOURLY\r\nSUMMARY:H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+var hSw = System.Diagnostics.Stopwatch.StartNew();
+var hourly = hourlyCal.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 13));
+hSw.Stop();
+Check("SEC-02: FREQ=HOURLY od 1900 -> 0 wystąpień < 100 ms", hourly.Count == 0 && hSw.ElapsedMilliseconds < 100, $"{hourly.Count}, {hSw.ElapsedMilliseconds} ms");
+
+// SEC-03: DTEND bez limitu długości wydarzenia
+var eternal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:e\r\nDTSTART;VALUE=DATE:00010101\r\nDTEND;VALUE=DATE:99991231\r\nSUMMARY:E\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    .GetEvents(new DateTime(1, 1, 1), new DateTime(1, 2, 1));
+Check("SEC-03: DTEND w roku 9999 przycięty do MaxDurationSeconds",
+    eternal.Count == 1 && (eternal[0].End - eternal[0].Start).TotalSeconds <= 3660L * 86400, eternal.Count > 0 ? (eternal[0].End - eternal[0].Start).ToString() : "brak");
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 

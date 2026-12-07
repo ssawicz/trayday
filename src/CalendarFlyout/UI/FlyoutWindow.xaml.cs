@@ -155,10 +155,12 @@ namespace CalendarFlyout.UI
             var dots = new Dictionary<DateTime, List<string>>();
             foreach (var e in _svc.GetEvents(gridStart, gridEnd))
             {
+                // zakres przycięty do siatki: wieloletnie wydarzenie nie może oznaczać setek tysięcy pętli
+                var first = e.Start.Date < gridStart ? gridStart : e.Start.Date;
                 var last = e.End > e.Start ? e.End.AddTicks(-1).Date : e.Start.Date;
-                for (var d = e.Start.Date; d <= last && d < gridEnd; d = d.AddDays(1))
+                if (last >= gridEnd) last = gridEnd.AddDays(-1);
+                for (var d = first; d <= last; d = d.AddDays(1))
                 {
-                    if (d < gridStart) continue;
                     if (!dots.TryGetValue(d, out var list)) dots[d] = list = new List<string>();
                     if (!list.Contains(e.Color) && list.Count < 3) list.Add(e.Color);
                 }
@@ -215,6 +217,12 @@ namespace CalendarFlyout.UI
             }
         }
 
+        private const int MaxRowsPerDay = 50;
+
+        private static string EventsWord(int n) =>
+            n == 1 ? "wydarzenie" : n % 10 is >= 2 and <= 4 && n % 100 is not (>= 12 and <= 14) ? "wydarzenia" : "wydarzeń";
+        private const int MaxRowsTotal = 300;
+
         private void RenderAgenda()
         {
             var from = _selected.Date;
@@ -224,9 +232,11 @@ namespace CalendarFlyout.UI
 
             var events = _svc.GetEvents(from, to);
             bool any = false;
+            int rowsTotal = 0, hidden = 0;
             for (var d = from; d < to; d = d.AddDays(1))
             {
                 var dayEvents = events.Where(e => e.OccursOn(d)).ToList();
+                if (rowsTotal >= MaxRowsTotal) { hidden += dayEvents.Count; continue; }
                 if (dayEvents.Count == 0 && d != from) continue;
                 any |= dayEvents.Count > 0;
 
@@ -242,7 +252,21 @@ namespace CalendarFlyout.UI
                     AgendaPanel.Children.Add(none);
                     continue;
                 }
-                foreach (var e in dayEvents) AgendaPanel.Children.Add(BuildEventRow(e, d));
+                // limit wierszy: tysiące wydarzeń jednego dnia (np. ze złośliwego .ics) nie zawieszą panelu
+                int dayRows = 0;
+                foreach (var e in dayEvents)
+                {
+                    if (dayRows >= MaxRowsPerDay || rowsTotal >= MaxRowsTotal) { hidden++; continue; }
+                    AgendaPanel.Children.Add(BuildEventRow(e, d));
+                    dayRows++;
+                    rowsTotal++;
+                }
+            }
+            if (hidden > 0)
+            {
+                var more = Text($"i jeszcze {hidden} {EventsWord(hidden)}", Tertiary, 12);
+                more.Margin = new Thickness(8, 8, 0, 4);
+                AgendaPanel.Children.Add(more);
             }
 
             if (!any && _svc.LastRefresh != null)

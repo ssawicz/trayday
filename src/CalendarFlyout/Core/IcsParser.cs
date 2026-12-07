@@ -70,6 +70,18 @@ namespace CalendarFlyout.Core
         public readonly List<IcsTime> ExDates = new();
         public readonly List<IcsTime> RDates = new();
         public IcsTime? RecurrenceId;
+
+        // Pola pochodne liczone raz przy parsowaniu (w tle), a nie przy każdym GetEvents na wątku UI.
+        public string? CleanDescription;
+        public string? JoinUrl;
+        public RRule? ParsedRule;
+
+        internal void ComputeDerived()
+        {
+            CleanDescription = LinkExtractor.StripHtml(Description);
+            JoinUrl = LinkExtractor.FindJoinUrl(Location, Url, Description);
+            ParsedRule = RRule != null ? CalendarFlyout.Core.RRule.Parse(RRule) : null;
+        }
     }
 
     /// <summary>
@@ -84,6 +96,17 @@ namespace CalendarFlyout.Core
         public List<IcsEvent> Events { get; } = new();
 
         public static IcsCalendar Empty => new();
+
+        // Limity dla treści od obcych osób (subskrypcje ICS): długie pola i listy nie mogą zawiesić panelu.
+        internal const int MaxShortText = 1024;   // UID, SUMMARY, LOCATION
+        internal const int MaxUrlText = 2048;     // URL
+        internal const int MaxDescription = 32_000;
+        internal const int MaxDateList = 1000;    // EXDATE / RDATE na wydarzenie
+        internal const int MaxEvents = 50_000;    // VEVENT na kalendarz
+        internal const int MaxResults = 10_000;   // wystąpień z jednego GetEvents
+        internal const long WorkUnits = 2_000_000; // budżet rozwijania reguł na jedno GetEvents
+
+        private static string? Cap(string? s, int max) => s == null || s.Length <= max ? s : s[..max];
 
         // ------------------------------------------------------------------ parsing
 
@@ -112,7 +135,11 @@ namespace CalendarFlyout.Core
                     if (stack.Count > 0) stack.Pop();
                     if (comp == "VEVENT" && cur != null)
                     {
-                        if (cur.HasStart) cal.Events.Add(cur);
+                        if (cur.HasStart && cal.Events.Count < MaxEvents)
+                        {
+                            cur.ComputeDerived();
+                            cal.Events.Add(cur);
+                        }
                         cur = null;
                     }
                     continue;
@@ -131,11 +158,11 @@ namespace CalendarFlyout.Core
                 {
                     switch (name)
                     {
-                        case "UID": cur.Uid = value.Trim(); break;
-                        case "SUMMARY": cur.Summary = Unescape(value); break;
-                        case "LOCATION": cur.Location = Unescape(value); break;
-                        case "DESCRIPTION": cur.Description = Unescape(value); break;
-                        case "URL": cur.Url = value.Trim(); break;
+                        case "UID": cur.Uid = Cap(value.Trim(), MaxShortText); break;
+                        case "SUMMARY": cur.Summary = Cap(Unescape(value), MaxShortText)!; break;
+                        case "LOCATION": cur.Location = Cap(Unescape(value), MaxShortText); break;
+                        case "DESCRIPTION": cur.Description = Cap(Unescape(value), MaxDescription); break;
+                        case "URL": cur.Url = Cap(value.Trim(), MaxUrlText); break;
                         case "STATUS": cur.Status = value.Trim().ToUpperInvariant(); break;
                         case "DTSTART":
                             cur.Start = ParseTime(value, prm, defaultZone);
@@ -146,12 +173,18 @@ namespace CalendarFlyout.Core
                         case "RRULE": cur.RRule = value.Trim(); break;
                         case "EXDATE":
                             foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                if (cur.ExDates.Count >= MaxDateList) break;
                                 cur.ExDates.Add(ParseTime(part, prm, defaultZone));
+                            }
                             break;
                         case "RDATE":
                             if (prm.TryGetValue("VALUE", out var vt) && vt.Equals("PERIOD", StringComparison.OrdinalIgnoreCase)) break;
                             foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                if (cur.RDates.Count >= MaxDateList) break;
                                 cur.RDates.Add(ParseTime(part, prm, defaultZone));
+                            }
                             break;
                         case "RECURRENCE-ID": cur.RecurrenceId = ParseTime(value, prm, defaultZone); break;
                     }
@@ -296,7 +329,8 @@ namespace CalendarFlyout.Core
         // ------------------------------------------------------------------ expansion
 
         private const int MaxOccurrencesPerEvent = 5000;
-        private const long MaxDurationSeconds = 3660L * 86400; // ok. 10 lat
+        internal const long MaxDurationSeconds = 3660L * 86400; // ok. 10 lat
+        private static readonly TimeSpan MaxSpan = TimeSpan.FromSeconds(MaxDurationSeconds);
 
         public IReadOnlyList<CalEvent> GetEvents(DateTime from, DateTime to)
         {
@@ -313,10 +347,12 @@ namespace CalendarFlyout.Core
                 }
             }
 
+            var budget = new WorkBudget(WorkUnits);
             foreach (var ev in Events)
             {
-                try { ExpandEvent(ev, overridden, result, from, to); }
-                catch (Exception ex) when (ex is ArgumentException or OverflowException or FormatException)
+                if (result.Count >= MaxResults) break;
+                try { ExpandEvent(ev, overridden, result, from, to, budget); }
+                catch (Exception ex) when (ex is ArgumentException or OverflowException or FormatException or RegexMatchTimeoutException)
                 {
                     // wydarzenie z datami poza zakresem itp. pomijamy, reszta kalendarza działa
                 }
@@ -333,7 +369,7 @@ namespace CalendarFlyout.Core
             return result;
         }
 
-        private static void ExpandEvent(IcsEvent ev, Dictionary<string, HashSet<long>> overridden, List<CalEvent> result, DateTime from, DateTime to)
+        private static void ExpandEvent(IcsEvent ev, Dictionary<string, HashSet<long>> overridden, List<CalEvent> result, DateTime from, DateTime to, WorkBudget budget)
         {
             {
                 bool cancelled = ev.Status == "CANCELLED";
@@ -353,7 +389,7 @@ namespace CalendarFlyout.Core
 
                 if (ev.RRule != null)
                 {
-                    var rule = RRule.Parse(ev.RRule);
+                    var rule = ev.ParsedRule ?? RRule.Parse(ev.RRule);
                     DateTime? untilLocal = null;
                     bool untilIsDate = false;
                     if (rule.Until != null)
@@ -369,9 +405,10 @@ namespace CalendarFlyout.Core
                     }
 
                     int n = 0;
-                    foreach (var wall in rule.Occurrences(ev.Start.Wall))
+                    // +1 dzień zapasu: „to” jest w czasie lokalnym, a reguła w czasie ściennym strefy DTSTART
+                    foreach (var wall in rule.Occurrences(ev.Start.Wall, to.AddDays(1), budget))
                     {
-                        if (++n > MaxOccurrencesPerEvent * 10) break;
+                        if (++n > MaxOccurrencesPerEvent * 10 || result.Count >= MaxResults) break;
                         var occLocal = ev.Start.WithWall(wall).ToLocal();
                         if (untilLocal != null && (untilIsDate ? occLocal >= untilLocal : occLocal > untilLocal)) break;
                         if (occLocal >= to) break;
@@ -380,10 +417,12 @@ namespace CalendarFlyout.Core
                     }
                 }
 
+                var seen = new HashSet<long>();
                 foreach (var r in ev.RDates)
                 {
+                    if (result.Count >= MaxResults || !budget.Spend(1)) break;
                     var occLocal = r.ToLocal();
-                    if (excluded.Contains(Key(occLocal))) continue;
+                    if (excluded.Contains(Key(occLocal)) || !seen.Add(Key(occLocal))) continue;
                     AddIfOverlaps(result, ev, occLocal, occLocal + length, from, to);
                 }
             }
@@ -396,7 +435,9 @@ namespace CalendarFlyout.Core
             if (ev.End is { } e)
             {
                 var endLocal = e.ToLocal();
-                return endLocal >= startLocal ? endLocal : startLocal;
+                if (endLocal < startLocal) return startLocal;
+                // DTEND od obcych bez limitu (np. rok 1 – 9999) zawieszałby rysowanie miesiąca
+                return endLocal - startLocal > MaxSpan ? startLocal.Add(MaxSpan) : endLocal;
             }
             if (ev.Duration is { } d && d > TimeSpan.Zero) return startLocal + d;
             return ev.Start.IsDate ? startLocal.AddDays(1) : startLocal;
@@ -413,8 +454,8 @@ namespace CalendarFlyout.Core
                 End = end,
                 AllDay = ev.Start.IsDate,
                 Location = ev.Location,
-                Description = LinkExtractor.StripHtml(ev.Description),
-                JoinUrl = LinkExtractor.FindJoinUrl(ev.Location, ev.Url, ev.Description),
+                Description = ev.CleanDescription,
+                JoinUrl = ev.JoinUrl,
                 Uid = ev.Uid,
             });
         }

@@ -2,6 +2,14 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
+## Niewydane
+
+Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wydaniem tę sekcję trzeba przemianować na `## <wersja> - <data>`.
+
+### Bezpieczeństwo
+
+- Złośliwy albo przejęty kalendarz ICS nie zawiesi już panelu (SEC-01, SEC-02, SEC-03). Długie opisy, tytuły i listy dat są przycinane, a reguły powtarzania mają limit pracy. Panel pokazuje najwyżej 50 wydarzeń dnia i 300 w agendzie, resztę jako „i jeszcze N wydarzeń”. Wydarzenie trwające dłużej niż ok. 10 lat kończy się po 10 latach.
+
 ## 1.3.0 - 2026-12-04
 
 Przypomnienia o wydarzeniach, nowe okno ustawień, menu ikony w stylu Windows 11 oraz kalendarze Outlooka i spotkania z Teams po zalogowaniu kontem Microsoft.
