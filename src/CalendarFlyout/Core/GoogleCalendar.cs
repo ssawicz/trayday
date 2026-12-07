@@ -44,6 +44,7 @@ namespace CalendarFlyout.Core
     public sealed class GoogleCalendarClient
     {
         internal const string Base = "https://www.googleapis.com/calendar/v3";
+        internal const int MaxCalendarListPages = 10;
         private readonly GoogleAuth _auth;
         private readonly HttpClient _http;
 
@@ -57,6 +58,7 @@ namespace CalendarFlyout.Core
         {
             var result = new List<GoogleCalendarInfo>();
             string? page = null;
+            int pages = 0; // najwyżej 10 stron po 250 kalendarzy, nawet gdy serwer w kółko zwraca nextPageToken (SEC-34)
             do
             {
                 var url = Base + "/users/me/calendarList?maxResults=250" +
@@ -80,7 +82,7 @@ namespace CalendarFlyout.Core
                     }
                 }
                 page = Str(doc.RootElement, "nextPageToken");
-            } while (page != null);
+            } while (page != null && ++pages < MaxCalendarListPages);
             return result.Where(c => c.Id.Length > 0).OrderByDescending(c => c.Primary).ThenBy(c => c.Name, StringComparer.CurrentCulture).ToList();
         }
 

@@ -29,6 +29,8 @@ Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wyd
 - Instalator uruchomiony jako administrator ostrzega o tym i nie uruchamia programu po instalacji, a sam TrayDay nie startuje z uprawnieniami administratora (SEC-23).
 - Biblioteki grafiki WPF są instalowane obok programu, zamiast wypakowywania przy każdym starcie do `%TEMP%\.net` (SEC-24). `build.cmd selfcontained` tworzy w `dist` exe i te biblioteki; przenoś cały folder.
 - Instalator zamyka przed aktualizacją tylko TrayDay bieżącego konta, nie innych zalogowanych osób (SEC-38).
+- Połączenia z Google, Microsoftem i GitHubem nie zapamiętują ciasteczek, wykonują najwyżej 3 przekierowania i mają limit 64 MB na odpowiedź; lista kalendarzy Google ma najwyżej 10 stron, a sprawdzanie aktualizacji czyta najwyżej 2 MB, także przy odpowiedzi skompresowanej (SEC-34).
+- Serwery kalendarzy iCal, Google i Microsoft dostają User-Agent „TrayDay” bez numeru wersji; numer wersji dostaje tylko zapytanie o aktualizacje do GitHuba (SEC-37). Polityka prywatności opisuje ten nagłówek i powiadomienia Windows z tytułami wydarzeń.
 - Kolory kalendarzy są przyjmowane tylko w postaci `#RRGGBB`, także przy odczycie `settings.json` (SEC-36). Inna wartość (np. pełna składnia kolorów WPF z adresem profilu ICC) daje kolor domyślny.
 
 ## 1.3.0 - 2026-12-04
@@ -89,7 +91,7 @@ Powiadomienia o nowych wersjach, okno „O programie” i wydania budowane autom
 
 ### Zmiany
 
-- Po starcie i potem raz na dobę program pobiera z API GitHuba listę wydań. Gdy jest nowsza wersja, pokazuje dymek i pozycję „Pobierz wersję …” na górze menu ikony, która otwiera stronę wydania. Program niczego sam nie pobiera ani nie instaluje, a zapytanie nie zawiera danych z programu. Powiadomienia wyłącza pole „Informuj o nowych wersjach” w Ustawieniach.
+- Po starcie i potem raz na dobę program pobiera z API GitHuba listę wydań. Gdy jest nowsza wersja, pokazuje dymek i pozycję „Pobierz wersję …” na górze menu ikony, która otwiera stronę wydania. Program niczego sam nie pobiera ani nie instaluje, a zapytanie zawiera tylko nazwę i numer wersji programu w nagłówku User-Agent (GitHub API wymaga tego nagłówka). Powiadomienia wyłącza pole „Informuj o nowych wersjach” w Ustawieniach.
 - Menu ikony ma pozycję „O programie…” z numerem wersji, licencją i linkiem do repozytorium.
 - Uszkodzony albo złośliwy plik .ics nie wyłącza już całego kalendarza: błędne liczby w RRULE i ogromne DURATION powodują pominięcie jednego wydarzenia, a długie listy BYDAY i BYMONTHDAY nie zawieszają panelu.
 - Program nazywa się TrayDay.

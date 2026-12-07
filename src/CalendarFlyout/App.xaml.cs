@@ -161,16 +161,20 @@ namespace CalendarFlyout
 
         private static HttpClient CreateHttpClient()
         {
+            // Google, Microsoft, endpointy tokenów i GitHub (SEC-34): bez ciasteczek, mało przekierowań,
+            // ograniczony bufor odpowiedzi (64 MB mieści stronę 2500 wydarzeń Google).
             var http = new HttpClient(new SocketsHttpHandler
             {
+                UseCookies = false,
                 AllowAutoRedirect = true,           // https -> http nie jest śledzone przez .NET
-                MaxAutomaticRedirections = 5,
+                MaxAutomaticRedirections = 3,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(10),
                 ConnectTimeout = TimeSpan.FromSeconds(15),
-                AutomaticDecompression = System.Net.DecompressionMethods.All,
+                AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate | System.Net.DecompressionMethods.Brotli,
             })
-            { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"TrayDay/{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Patch}");
+            { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 64L * 1024 * 1024 };
+            // Bez numeru wersji (SEC-37); wersję dostaje tylko zapytanie o aktualizacje (UpdateCheck).
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("TrayDay");
             return http;
         }
 
@@ -189,7 +193,8 @@ namespace CalendarFlyout
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
             })
             { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"TrayDay/{AppVersion.Major}.{AppVersion.Minor}.{AppVersion.Patch}");
+            // Serwer kalendarza nie dowiaduje się, którą wersję programu ma subskrybent (SEC-37).
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("TrayDay");
             return http;
         }
 

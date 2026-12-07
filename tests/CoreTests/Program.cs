@@ -520,6 +520,31 @@ Check("SEC-36: Rgb", SafeColor.Rgb("#A1B2C3") == ((byte)0xA1, (byte)0xB2, (byte)
 }
 Check("SEC-36: Graph ColorOf odrzuca nie-hex", MicrosoftCalendarClient.ColorOf("ContextColor x", "lightBlue") == "#0078D4" && MicrosoftCalendarClient.ColorOf("#abcdef", null) == "#ABCDEF");
 
+// SEC-34: UpdateCheck czyta najwyżej 2 MB, także bez Content-Length
+{
+    var big = new CountingStream(System.Text.Encoding.ASCII.GetBytes("[" + new string(' ', 3 * 1024 * 1024) + "]"));
+    var upHttp = new HttpClient(new RedirectHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(big) }));
+    Exception? uerr = null;
+    try { await UpdateCheck.FetchNewerAsync(upHttp, "1.0.0", CancellationToken.None); } catch (Exception ex) { uerr = ex; }
+    Check("SEC-34: 3 MB chunked -> FormatException po przekroczeniu 2 MB", uerr is FormatException && big.BytesRead <= UpdateCheck.MaxBytes + 64 * 1024, $"{uerr?.GetType().Name} {big.BytesRead} B");
+    var okRel = "[{\"tag_name\":\"v1.4.0\",\"draft\":false,\"prerelease\":false},{\"tag_name\":\"v1.3.0\"}]";
+    var okHandler = new RedirectHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new CountingStream(System.Text.Encoding.UTF8.GetBytes(okRel))) });
+    var newer = await UpdateCheck.FetchNewerAsync(new HttpClient(okHandler), "1.3.0", CancellationToken.None);
+    Check("SEC-34: poprawna odpowiedź z kilkoma wydaniami", newer == "1.4.0" && okHandler.Requested[0].Query.Contains("per_page=10"), newer);
+}
+// SEC-37: User-Agent z wersją tylko w zapytaniu o aktualizacje
+{
+    HttpRequestMessage? seen = null;
+    var uaHandler = new LambdaHandler(r => { seen = r; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") }; });
+    var uaHttp = new HttpClient(uaHandler);
+    uaHttp.DefaultRequestHeaders.UserAgent.ParseAdd("TrayDay");
+    await UpdateCheck.FetchNewerAsync(uaHttp, "1.3.0", CancellationToken.None);
+    Check("SEC-37: zapytanie o wydania ma TrayDay/1.3.0", seen?.Headers.UserAgent.ToString() == "TrayDay/1.3.0", seen?.Headers.UserAgent.ToString());
+    var icsUa = new IcsCalendarSource("u", "U", "#000000", () => "https://203.0.113.10/cal.ics", new MemCache(), uaHttp);
+    await icsUa.LoadAsync(CancellationToken.None);
+    Check("SEC-37: zapytanie do serwera iCal ma User-Agent bez wersji", seen?.Headers.UserAgent.ToString() == "TrayDay", seen?.Headers.UserAgent.ToString());
+}
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -622,7 +647,16 @@ class CountingStream : System.IO.MemoryStream
     public CountingStream(byte[] data) : base(data) { }
     public override bool CanSeek => false; // bez Content-Length, jak odpowiedź chunked
     public override int Read(byte[] buffer, int offset, int count) { var n = base.Read(buffer, offset, Math.Min(count, 4096)); BytesRead += n; return n; }
-    public override int Read(Span<byte> buffer) { var n = base.Read(buffer[..Math.Min(buffer.Length, 4096)]); BytesRead += n; return n; }
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) { var n = base.Read(buffer.Span[..Math.Min(buffer.Length, 4096)]); BytesRead += n; return ValueTask.FromResult(n); }
+    // przez tablicę i base.Read(byte[]): MemoryStream.Read(Span) w klasie pochodnej woła wirtualne Read(byte[]), co liczyłoby bajty dwa razy
+    public override int Read(Span<byte> buffer) { var tmp = new byte[Math.Min(buffer.Length, 4096)]; var n = base.Read(tmp, 0, tmp.Length); tmp.AsSpan(0, n).CopyTo(buffer); BytesRead += n; return n; }
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => ValueTask.FromResult(Read(buffer.Span));
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+}
+
+/// <summary>Handler z funkcją odpowiedzi; zapytanie widać przed wysłaniem (nagłówki domyślne już dodane).</summary>
+class LambdaHandler : HttpMessageHandler
+{
+    private readonly Func<HttpRequestMessage, HttpResponseMessage> _respond;
+    public LambdaHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) => _respond = respond;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => Task.FromResult(_respond(request));
 }

@@ -114,6 +114,18 @@ var spy = new SpyCache();
 await new GoogleCalendarSource("ci@group.calendar.google.com", "Praca", "#D50000", api, spy, () => false).LoadAsync(CancellationToken.None);
 Check("SEC-13: rozłączone konto -> brak zapisu cache, plik usunięty", spy.Writes == 0 && spy.Deletes == 1, $"zapisy={spy.Writes}, usunięcia={spy.Deletes}");
 
+// SEC-34: lista kalendarzy z nextPageToken w kółko kończy się po 10 stronach
+{
+    var loopBody = "{\"items\":[{\"id\":\"c1\",\"summary\":\"K\",\"accessRole\":\"reader\"}],\"nextPageToken\":\"same\"}";
+    var loopHandler = new CountingEventsHandler(loopBody);
+    var loopHttp = new HttpClient(loopHandler);
+    var loopApi = new GoogleCalendarClient(new GoogleAuth(client, loopHttp, () => "RT-1"), loopHttp);
+    var loopTask = loopApi.ListCalendarsAsync(CancellationToken.None);
+    var finished = await Task.WhenAny(loopTask, Task.Delay(10000)) == loopTask;
+    Check("SEC-34: ListCalendarsAsync kończy się po 10 stronach", finished && loopHandler.ApiCalls == GoogleCalendarClient.MaxCalendarListPages && loopTask.Result.Count == 10,
+        $"{finished} calls={loopHandler.ApiCalls}");
+}
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -227,4 +239,16 @@ class EventsHandler : HttpMessageHandler
         {
             Content = new StringContent(r.RequestUri!.Host == "oauth2.googleapis.com" ? "{\"access_token\":\"AT\",\"expires_in\":3599}" : _events, Encoding.UTF8, "application/json"),
         });
+}
+
+/// <summary>EventsHandler, który liczy zapytania do API kalendarza (SEC-34).</summary>
+class CountingEventsHandler : EventsHandler
+{
+    public int ApiCalls;
+    public CountingEventsHandler(string events) : base(events) { }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+    {
+        if (r.RequestUri!.Host != "oauth2.googleapis.com") Interlocked.Increment(ref ApiCalls);
+        return base.SendAsync(r, ct);
+    }
 }
