@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -167,16 +168,25 @@ namespace CalendarFlyout.Core
 
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("scope", out var sc))
-                {
-                    var granted = sc.GetString() ?? "";
-                    if (!granted.Contains("calendar.events", StringComparison.Ordinal))
-                        throw new GoogleAuthException("Nie zaznaczono dostępu do wydarzeń kalendarza. Połącz ponownie i zaznacz wszystkie pola.");
-                }
+                    RequireEventsScope(sc.ValueKind == JsonValueKind.String ? sc.GetString() : null);
                 var refresh = doc.RootElement.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
                 if (string.IsNullOrEmpty(refresh))
                     throw new GoogleAuthException("Google nie zwrócił tokenu odświeżania. Usuń dostęp aplikacji na myaccount.google.com/connections i połącz ponownie.");
                 return refresh;
             }
+        }
+
+        internal const string EventsScope = "https://www.googleapis.com/auth/calendar.events";
+
+        /// <summary>
+        /// Wymaga dokładnie zakresu calendar.events w odpowiedzi tokenowej. Sprawdzenie podciągu przepuściłoby
+        /// np. calendar.events.readonly (SEC-32).
+        /// </summary>
+        internal static void RequireEventsScope(string? scope)
+        {
+            var set = (scope ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+            if (!set.Contains(EventsScope))
+                throw new GoogleAuthException("Nie zaznaczono dostępu do wydarzeń kalendarza. Połącz ponownie i zaznacz wszystkie pola.");
         }
 
         private static string? ReadError(string json)

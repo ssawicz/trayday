@@ -31,6 +31,7 @@ Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wyd
 - Instalator zamyka przed aktualizacją tylko TrayDay bieżącego konta, nie innych zalogowanych osób (SEC-38).
 - Połączenia z Google, Microsoftem i GitHubem nie zapamiętują ciasteczek, wykonują najwyżej 3 przekierowania i mają limit 64 MB na odpowiedź; lista kalendarzy Google ma najwyżej 10 stron, a sprawdzanie aktualizacji czyta najwyżej 2 MB, także przy odpowiedzi skompresowanej (SEC-34).
 - Serwery kalendarzy iCal, Google i Microsoft dostają User-Agent „TrayDay” bez numeru wersji; numer wersji dostaje tylko zapytanie o aktualizacje do GitHuba (SEC-37). Polityka prywatności opisuje ten nagłówek i powiadomienia Windows z tytułami wydarzeń.
+- Przy łączeniu Google program wymaga dokładnie zakresu `calendar.events`; zgoda tylko na odczyt wydarzeń (`calendar.events.readonly`) kończy się komunikatem o braku dostępu (SEC-32). Podpowiedź w kroku 2 mówi, żeby ostrzeżenie Google o niezweryfikowanej aplikacji pomijać tylko wtedy, gdy na ekranie widać nazwę własnego projektu Google Cloud (SEC-33).
 - Kolory kalendarzy są przyjmowane tylko w postaci `#RRGGBB`, także przy odczycie `settings.json` (SEC-36). Inna wartość (np. pełna składnia kolorów WPF z adresem profilu ICC) daje kolor domyślny.
 
 ## 1.3.0 - 2026-12-04

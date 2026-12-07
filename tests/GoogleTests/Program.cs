@@ -126,6 +126,28 @@ Check("SEC-13: rozłączone konto -> brak zapisu cache, plik usunięty", spy.Wri
         $"{finished} calls={loopHandler.ApiCalls}");
 }
 
+// SEC-32: dokładne sprawdzenie zakresu calendar.events
+{
+    var roStub = new GoogleStub { GrantedScope = "https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly" };
+    Exception? serr = null;
+    try
+    {
+        await GoogleAuth.AuthorizeInteractiveAsync(client, new HttpClient(roStub), url =>
+        {
+            _ = Task.Run(async () =>
+            {
+                var q = HttpUtility.ParseQueryString(new Uri(url).Query);
+                await RawGet(new Uri(q["redirect_uri"]!).Port, "/?code=GOODCODE&state=" + q["state"]);
+            });
+        }, new CancellationTokenSource(10000).Token);
+    }
+    catch (Exception ex) { serr = ex; }
+    Check("SEC-32: tylko calendar.events.readonly -> GoogleAuthException", serr is GoogleAuthException, serr?.GetType().Name + " " + serr?.Message);
+    bool okFull = true; try { GoogleAuth.RequireEventsScope("https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events"); } catch { okFull = false; }
+    bool badSub = false; try { GoogleAuth.RequireEventsScope("https://www.googleapis.com/auth/calendar.eventsX"); } catch (GoogleAuthException) { badSub = true; }
+    Check("SEC-32: pełny zakres przechodzi, podciąg nie", okFull && badSub);
+}
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -158,6 +180,7 @@ class GoogleStub : HttpMessageHandler
     public bool ExpireTokenOnce;
     public bool RevokedRefresh;
     private int _tokenNo;
+    public string GrantedScope = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 
     static HttpResponseMessage Json(string s, HttpStatusCode code = HttpStatusCode.OK) =>
         new(code) { Content = new StringContent(s, Encoding.UTF8, "application/json") };
@@ -172,7 +195,7 @@ class GoogleStub : HttpMessageHandler
             if (dict["grant_type"] == "authorization_code")
             {
                 LastTokenForm = dict;
-                return Json("{\"access_token\":\"AT-0\",\"expires_in\":3599,\"refresh_token\":\"RT-1\",\"scope\":\"https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly\"}");
+                return Json("{\"access_token\":\"AT-0\",\"expires_in\":3599,\"refresh_token\":\"RT-1\",\"scope\":\"" + GrantedScope + "\"}");
             }
             if (RevokedRefresh) return Json("{\"error\":\"invalid_grant\",\"error_description\":\"Token has been expired or revoked.\"}", HttpStatusCode.BadRequest);
             TokenRefreshes++;

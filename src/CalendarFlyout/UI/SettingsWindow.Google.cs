@@ -24,7 +24,9 @@ namespace CalendarFlyout.UI
             else if (!_google.IsConnected)
             {
                 GoogleStatus.Text = "Konto Google nie jest połączone";
-                GoogleHint.Text = "Krok 2 z 2: kliknij „Połącz konto Google” i zaloguj się w przeglądarce. Ostrzeżenie o niezweryfikowanej aplikacji dotyczy Twojego własnego projektu: wybierz „Zaawansowane” i „Przejdź do …”.";
+                // bez nawyku omijania ostrzeżenia: najpierw sprawdzenie nazwy projektu (SEC-33)
+                GoogleHint.Text = "Krok 2 z 2: kliknij „Połącz konto Google” i zaloguj się w przeglądarce. Google pokaże ostrzeżenie o niezweryfikowanej aplikacji. " +
+                                  "Kontynuuj („Zaawansowane”, „Przejdź do …”) tylko wtedy, gdy nazwa aplikacji na tym ekranie to Twój własny projekt Google Cloud z kroku 1.";
             }
             else
             {
