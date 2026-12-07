@@ -91,8 +91,11 @@ namespace CalendarFlyout
             _tray.MenuRequested += ShowTrayMenu;
             _iconDay = DateTime.Today;
 
-            // przypomnienia działają od pierwszego uruchomienia tej wersji; wcześniejszych terminów nie nadrabiamy
-            if (_settings.RemindersSince == null)
+            // przypomnienia działają od pierwszego uruchomienia tej wersji; wcześniejszych terminów nie nadrabiamy.
+            // Stare klucze (jawny UID/tytuł, dowolna długość) są usuwane; RemindersSince = teraz, żeby
+            // pokazane już przypomnienia nie wróciły pod nowym kluczem.
+            bool droppedLegacy = ReminderPlanner.DropLegacyKeys(_settings.ShownReminders);
+            if (_settings.RemindersSince == null || droppedLegacy)
             {
                 _settings.RemindersSince = DateTime.Now;
                 try { _store.Save(_settings); } catch (Exception ex) { ErrorLog.Write(ex); }
@@ -223,6 +226,7 @@ namespace CalendarFlyout
                 var parts = k.Split('|');
                 return parts.Length >= 3 && string.CompareOrdinal(parts[^2], cutoff) < 0;
             });
+            _settings.ShownReminders.RemoveAll(k => k.Length > ReminderPlanner.MaxKeyLength);
             if (_settings.ShownReminders.Count > 1000) _settings.ShownReminders.RemoveRange(0, _settings.ShownReminders.Count - 1000);
         }
 

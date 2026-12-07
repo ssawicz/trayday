@@ -65,9 +65,29 @@ namespace CalendarFlyout.Core
 
         public static DateTime EffectiveStart(CalEvent e, ReminderSettings s) => e.AllDay ? e.Start.Date + s.Start : e.Start;
 
-        /// <summary>Klucz przypomnienia: to samo wydarzenie i rodzaj nie pokażą się drugi raz.</summary>
-        public static string KeyOf(CalEvent e, ReminderKind kind) =>
-            $"{(e.Uid ?? e.Title)}|{e.CalendarId}|{e.Start:yyyyMMddHHmm}|{(kind == ReminderKind.WeekBefore ? "7d" : "24h")}";
+        /// <summary>
+        /// Klucz przypomnienia: to samo wydarzenie i rodzaj nie pokażą się drugi raz. Tożsamość wydarzenia
+        /// (UID albo tytuł + kalendarz) jest skrótem o stałej długości: settings.json nie rośnie od długich
+        /// UID z obcych .ics i nie zawiera jawnych tytułów. Data jest na przedostatniej pozycji (czyszczenie).
+        /// </summary>
+        public static string KeyOf(CalEvent e, ReminderKind kind)
+        {
+            var id = System.Text.Encoding.UTF8.GetBytes((e.Uid ?? e.Title) + "\n" + e.CalendarId);
+            var h = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(id), 0, 16);
+            return $"{h}|{e.Start.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture)}|{(kind == ReminderKind.WeekBefore ? "7d" : "24h")}";
+        }
+
+        /// <summary>Najdłuższy poprawny klucz z <see cref="KeyOf"/> (32 + 1 + 12 + 1 + 3).</summary>
+        public const int MaxKeyLength = 64;
+
+        /// <summary>Klucz w starym formacie (jawny UID/tytuł) albo za długi.</summary>
+        public static bool IsLegacyKey(string k) => k.Length > MaxKeyLength || k.Split('|').Length != 3;
+
+        /// <summary>
+        /// Usuwa klucze w starym formacie. Zwraca true, gdy coś usunięto: wtedy wywołujący przesuwa
+        /// RemindersSince na „teraz”, żeby już pokazane przypomnienia nie pojawiły się drugi raz.
+        /// </summary>
+        public static bool DropLegacyKeys(List<string> shown) => shown.RemoveAll(IsLegacyKey) > 0;
 
         /// <summary>
         /// Przypomnienia, które należy pokazać teraz (bez już pokazanych). Terminy wcześniejsze niż

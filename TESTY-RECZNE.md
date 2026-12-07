@@ -93,3 +93,4 @@ Pliki testowe .ics można podać przez lokalny serwer https albo wrzucić jako p
 
 - [ ] SEC-03: plik .ics z 25 000 wydarzeń `DTSTART;VALUE=DATE:00010101` / `DTEND;VALUE=DATE:99991231`: panel otwiera się w mniej niż sekundę, przewijanie miesięcy działa płynnie, agenda pokazuje najwyżej 300 wierszy (50 na dzień) i dopisek „i jeszcze N wydarzeń”.
 - [ ] SEC-01: wydarzenie z opisem z kilku MB znaków `<`: panel, Ustawienia i przypomnienia działają bez zawieszenia, także po ponownym uruchomieniu (dane z pamięci podręcznej).
+- [ ] SEC-05: `settings.json` z wersji 1.3.0 z kluczami `ShownReminders` w starym formacie (`uid|kalendarz|data|24h`): po starcie nowej wersji lista nie zawiera wpisów dłuższych niż 64 znaki, a pokazane wcześniej przypomnienia się nie powtarzają.

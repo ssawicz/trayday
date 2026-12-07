@@ -287,6 +287,21 @@ Check("SEC-04: wiszące źródło nie blokuje pozostałych ani kolejnego odświe
     finished && okSrc.Loads == 2 && svc2.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Any(e => e.CalendarId == "ok"),
     $"zakończone={finished}, pobrania={okSrc.Loads}");
 
+// SEC-05/SEC-11: klucze przypomnień o stałej długości, bez jawnego UID i tytułu
+var hugeUid = new string('u', 1_000_000);
+var keyHuge = ReminderPlanner.KeyOf(new CalEvent { Uid = hugeUid, Title = "Rozmowa rekrutacyjna", Start = new DateTime(2026, 12, 15, 10, 0, 0), CalendarId = "c" }, ReminderKind.DayBefore);
+var keyParts = keyHuge.Split('|');
+Check("SEC-05: klucz z UID 1 mln znaków <= 64 znaki, 3 części, data na przedostatniej",
+    keyHuge.Length <= 64 && keyParts.Length == 3 && keyParts[^2] == "202612151000", keyHuge);
+var keyA = ReminderPlanner.KeyOf(new CalEvent { Uid = "a", Start = new DateTime(2026, 12, 15, 10, 0, 0), CalendarId = "c" }, ReminderKind.DayBefore);
+var keyB = ReminderPlanner.KeyOf(new CalEvent { Uid = "b", Start = new DateTime(2026, 12, 15, 10, 0, 0), CalendarId = "c" }, ReminderKind.DayBefore);
+var keyT = ReminderPlanner.KeyOf(new CalEvent { Title = "Rozmowa rekrutacyjna", Start = new DateTime(2026, 12, 15, 10, 0, 0), CalendarId = "c" }, ReminderKind.WeekBefore);
+Check("SEC-05: różne UID -> różne klucze", keyA != keyB);
+Check("SEC-11: klucz nie zawiera UID ani tytułu", !keyA.Contains("|a|") && !keyT.Contains("Rozmowa") && !keyHuge.Contains("uuu"));
+var legacy = new List<string> { "uid1|cal|202612151000|24h", new string('x', 500) + "|c|202612151000|7d", keyA };
+Check("SEC-05: migracja usuwa stare klucze, zostawia nowe", ReminderPlanner.DropLegacyKeys(legacy) && legacy.Count == 1 && legacy[0] == keyA
+    && !ReminderPlanner.DropLegacyKeys(legacy));
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
