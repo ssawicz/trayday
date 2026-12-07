@@ -17,6 +17,8 @@ namespace CalendarFlyout.Core
         public event Action? Updated;
         public DateTime? LastRefresh { get; private set; }
         public bool IsRefreshing { get; private set; }
+        /// <summary>Limit jednego źródła w RefreshAsync (obrona w głąb: zawieszone źródło nie blokuje pozostałych).</summary>
+        public TimeSpan SourceTimeout { get; init; } = TimeSpan.FromSeconds(120);
 
         public void SetSources(IEnumerable<ICalendarSource> sources)
         {
@@ -40,12 +42,12 @@ namespace CalendarFlyout.Core
                 List<ICalendarSource> snapshot;
                 lock (_lock) snapshot = _sources.ToList();
 
-                var results = await Task.WhenAll(snapshot.Select(async s => (s, p: await s.LoadAsync(ct).ConfigureAwait(false))))
-                                        .ConfigureAwait(false);
+                var results = await Task.WhenAll(snapshot.Select(s => LoadWithTimeoutAsync(s, ct))).ConfigureAwait(false);
                 lock (_lock)
                 {
+                    // źródło, które przekroczyło czas (p == null), zachowuje poprzednie dane
                     foreach (var (s, p) in results)
-                        if (_sources.Any(x => x.Id == s.Id)) _providers[s.Id] = p;
+                        if (p != null && _sources.Any(x => x.Id == s.Id)) _providers[s.Id] = p;
                 }
                 LastRefresh = DateTime.Now;
             }
@@ -55,6 +57,19 @@ namespace CalendarFlyout.Core
                 _refreshGate.Release();
                 Updated?.Invoke();
             }
+        }
+
+        private async Task<(ICalendarSource s, IEventProvider? p)> LoadWithTimeoutAsync(ICalendarSource s, CancellationToken ct)
+        {
+            using var c = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            c.CancelAfter(SourceTimeout);
+            try
+            {
+                // WaitAsync: także źródło, które zignoruje token, nie zatrzyma bramki odświeżania
+                return (s, await s.LoadAsync(c.Token).WaitAsync(SourceTimeout, ct).ConfigureAwait(false));
+            }
+            catch (TimeoutException) { return (s, null); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (s, null); }
         }
 
         public IReadOnlyList<string> Errors

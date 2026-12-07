@@ -9,6 +9,7 @@ Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wyd
 ### Bezpieczeństwo
 
 - Złośliwy albo przejęty kalendarz ICS nie zawiesi już panelu (SEC-01, SEC-02, SEC-03). Długie opisy, tytuły i listy dat są przycinane, a reguły powtarzania mają limit pracy. Panel pokazuje najwyżej 50 wydarzeń dnia i 300 w agendzie, resztę jako „i jeszcze N wydarzeń”. Wydarzenie trwające dłużej niż ok. 10 lat kończy się po 10 latach.
+- Serwer kalendarza ICS, który przestaje wysyłać dane, nie blokuje już odświeżania wszystkich kalendarzy, także Google i Microsoft (SEC-04). Pobranie jednego pliku ICS ma limit 60 s, a każde źródło 120 s; po przekroczeniu panel pokazuje „przekroczono czas” i dane z pamięci podręcznej. Nawiązanie połączenia ma limit 15 s.
 
 ## 1.3.0 - 2026-12-04
 

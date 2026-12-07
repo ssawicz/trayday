@@ -264,6 +264,29 @@ var eternal = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:e\r\nDTS
 Check("SEC-03: DTEND w roku 9999 przycięty do MaxDurationSeconds",
     eternal.Count == 1 && (eternal[0].End - eternal[0].Start).TotalSeconds <= 3660L * 86400, eternal.Count > 0 ? (eternal[0].End - eternal[0].Start).ToString() : "brak");
 
+// SEC-04: serwer, który po nagłówkach przestaje wysyłać dane, nie blokuje odświeżania
+var hangCache = new MemCache();
+hangCache.Write("hang", ics);
+var hangSrc = new IcsCalendarSource("hang", "Wisi", "#000000", () => "https://example.com/a.ics", hangCache,
+    new HttpClient(new HangingHandler()), totalTimeout: TimeSpan.FromSeconds(1));
+var hangSw = System.Diagnostics.Stopwatch.StartNew();
+var hangP = await hangSrc.LoadAsync(CancellationToken.None);
+hangSw.Stop();
+Check("SEC-04: zawieszony odczyt -> limit czasu, LastError i cache",
+    hangSw.Elapsed < TimeSpan.FromSeconds(10) && hangSrc.LastError == "przekroczono czas" && hangSrc.FromCache && hangP.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count > 0,
+    $"{hangSw.ElapsedMilliseconds} ms, {hangSrc.LastError}");
+
+var forever = new ForeverSource();
+var okSrc = new CountingSource();
+var svc2 = new CalendarService { SourceTimeout = TimeSpan.FromSeconds(1) };
+svc2.SetSources(new ICalendarSource[] { forever, okSrc });
+var refreshTask = svc2.RefreshAsync(CancellationToken.None);
+var finished = await Task.WhenAny(refreshTask, Task.Delay(TimeSpan.FromSeconds(10))) == refreshTask;
+await svc2.RefreshAsync(CancellationToken.None);
+Check("SEC-04: wiszące źródło nie blokuje pozostałych ani kolejnego odświeżenia",
+    finished && okSrc.Loads == 2 && svc2.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Any(e => e.CalendarId == "ok"),
+    $"zakończone={finished}, pobrania={okSrc.Loads}");
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -283,4 +306,65 @@ class StubHandler : HttpMessageHandler
         Task.FromResult(_body == null
             ? new HttpResponseMessage(HttpStatusCode.NotFound)
             : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_body) });
+}
+
+/// <summary>Odpowiada 200 i wysyła „BEGIN:VCALENDAR”, a potem nigdy nie kończy odczytu.</summary>
+class HangingHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new HangingStream()) });
+
+    private sealed class HangingStream : System.IO.Stream
+    {
+        private bool _sent;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (!_sent)
+            {
+                _sent = true;
+                var head = System.Text.Encoding.ASCII.GetBytes("BEGIN:VCALENDAR\r\n");
+                head.CopyTo(buffer);
+                return head.Length;
+            }
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}
+
+/// <summary>Źródło, które nigdy nie kończy pobierania i ignoruje token.</summary>
+class ForeverSource : ICalendarSource
+{
+    public string Id => "forever";
+    public string Name => "Wisi";
+    public string Color => "#000000";
+    public string? LastError => null;
+    public bool FromCache => false;
+    public Task<IEventProvider> LoadAsync(CancellationToken ct) => new TaskCompletionSource<IEventProvider>().Task;
+}
+
+class CountingSource : ICalendarSource
+{
+    public int Loads;
+    public string Id => "ok";
+    public string Name => "OK";
+    public string Color => "#FFFFFF";
+    public string? LastError => null;
+    public bool FromCache => false;
+    public Task<IEventProvider> LoadAsync(CancellationToken ct)
+    {
+        Loads++;
+        return Task.FromResult<IEventProvider>(IcsCalendar.Parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ok\r\nDTSTART:20261110T090000Z\r\nSUMMARY:OK\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"));
+    }
 }

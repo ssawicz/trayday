@@ -65,6 +65,7 @@ namespace CalendarFlyout
                 AllowAutoRedirect = true,           // https -> http nie jest śledzone przez .NET
                 MaxAutomaticRedirections = 5,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+                ConnectTimeout = TimeSpan.FromSeconds(15),
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
             })
             { Timeout = TimeSpan.FromSeconds(30) };

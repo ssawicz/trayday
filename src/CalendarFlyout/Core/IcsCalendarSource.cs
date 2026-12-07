@@ -18,6 +18,9 @@ namespace CalendarFlyout.Core
     public sealed class IcsCalendarSource : ICalendarSource
     {
         private const int MaxChars = 20 * 1024 * 1024;
+        /// <summary>Twardy limit całego pobrania (HttpClient.Timeout przy ResponseHeadersRead obejmuje tylko nagłówki).</summary>
+        internal static readonly TimeSpan DefaultTotalTimeout = TimeSpan.FromSeconds(60);
+        private readonly TimeSpan _totalTimeout;
 
         private readonly Func<string?> _urlProvider;
         private readonly ITextCache _cache;
@@ -29,10 +32,11 @@ namespace CalendarFlyout.Core
         public string? LastError { get; private set; }
         public bool FromCache { get; private set; }
 
-        public IcsCalendarSource(string id, string name, string color, Func<string?> urlProvider, ITextCache cache, HttpClient http)
+        public IcsCalendarSource(string id, string name, string color, Func<string?> urlProvider, ITextCache cache, HttpClient http, TimeSpan? totalTimeout = null)
         {
             Id = id; Name = name; Color = color;
             _urlProvider = urlProvider; _cache = cache; _http = http;
+            _totalTimeout = totalTimeout ?? DefaultTotalTimeout;
         }
 
         /// <summary>
@@ -104,7 +108,10 @@ namespace CalendarFlyout.Core
             {
                 var raw = _urlProvider();
                 if (string.IsNullOrWhiteSpace(raw)) throw new SourceException("brak adresu");
-                var text = await DownloadAsync(NormalizeUrl(raw), ct).ConfigureAwait(false);
+                // serwer, który po nagłówkach sączy dane albo milczy, nie może zablokować odświeżania
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(_totalTimeout);
+                var text = await DownloadAsync(NormalizeUrl(raw), cts.Token).ConfigureAwait(false);
                 var cal = IcsCalendar.Parse(text);
                 _cache.Write(Id, text);
                 LastError = null;
@@ -157,7 +164,7 @@ namespace CalendarFlyout.Core
         {
             SourceException s => s.Message,
             ArgumentException => "nieprawidłowy adres",
-            TaskCanceledException => "przekroczono czas",
+            OperationCanceledException => "przekroczono czas",
             HttpRequestException => "brak połączenia",
             _ => "błąd: " + ex.GetType().Name,
         };
