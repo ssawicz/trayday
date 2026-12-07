@@ -63,10 +63,11 @@ namespace CalendarFlyout.Core
                           "&fields=" + Uri.EscapeDataString("items(id,summary,summaryOverride,backgroundColor,accessRole,primary,selected),nextPageToken") +
                           (page != null ? "&pageToken=" + Uri.EscapeDataString(page) : "");
                 using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
-                if (doc.RootElement.TryGetProperty("items", out var items))
+                if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var it in items.EnumerateArray())
                     {
+                        if (it.ValueKind != JsonValueKind.Object) continue;
                         result.Add(new GoogleCalendarInfo
                         {
                             Id = Str(it, "id") ?? "",
@@ -97,9 +98,14 @@ namespace CalendarFlyout.Core
                           "&fields=" + Uri.EscapeDataString("items(id,status,summary,location,description,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri))),nextPageToken") +
                           (page != null ? "&pageToken=" + Uri.EscapeDataString(page) : "");
                 using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
-                if (doc.RootElement.TryGetProperty("items", out var items))
+                // jedno nietypowe wydarzenie nie może zatrzymać synchronizacji całego kalendarza
+                if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
                     foreach (var it in items.EnumerateArray())
-                        if (ParseEvent(it) is { } e) result.Add(e);
+                    {
+                        if (it.ValueKind != JsonValueKind.Object) continue;
+                        try { if (ParseEvent(it) is { } e) result.Add(e); }
+                        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException) { }
+                    }
                 page = Str(doc.RootElement, "nextPageToken");
             } while (page != null && ++pages < 20);
             return result;
@@ -182,26 +188,29 @@ namespace CalendarFlyout.Core
         {
             if (Str(it, "status") == "cancelled") return null;
             if (!it.TryGetProperty("start", out var s) || !it.TryGetProperty("end", out var en)) return null;
+            if (s.ValueKind != JsonValueKind.Object || en.ValueKind != JsonValueKind.Object) return null;
 
             bool allDay = Str(s, "date") != null;
             DateTime start, end;
             if (allDay)
             {
-                start = DateTime.ParseExact(Str(s, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                end = Str(en, "date") is { } ed ? DateTime.ParseExact(ed, "yyyy-MM-dd", CultureInfo.InvariantCulture) : start.AddDays(1);
+                if (!TryDate(Str(s, "date"), out start)) return null;
+                if (Str(en, "date") is { } ed) { if (!TryDate(ed, out end)) return null; }
+                else end = start.AddDays(1);
             }
             else
             {
                 var sdt = Str(s, "dateTime");
                 var edt = Str(en, "dateTime");
-                if (sdt == null) return null;
-                start = ToLocal(sdt);
-                end = edt != null ? ToLocal(edt) : start;
+                if (sdt == null || !TryToLocal(sdt, out start)) return null;
+                if (edt == null) end = start;
+                else if (!TryToLocal(edt, out end)) return null;
                 if (end < start) end = start;
             }
 
             string? video = null;
-            if (it.TryGetProperty("conferenceData", out var cd) && cd.TryGetProperty("entryPoints", out var eps))
+            if (it.TryGetProperty("conferenceData", out var cd) && cd.ValueKind == JsonValueKind.Object
+                && cd.TryGetProperty("entryPoints", out var eps) && eps.ValueKind == JsonValueKind.Array)
                 foreach (var ep in eps.EnumerateArray())
                     if (Str(ep, "entryPointType") == "video") { video = Str(ep, "uri"); break; }
 
@@ -225,10 +234,19 @@ namespace CalendarFlyout.Core
             };
         }
 
-        private static DateTime ToLocal(string rfc3339)
+        private static bool TryDate(string? s, out DateTime d) =>
+            DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d);
+
+        private static bool TryToLocal(string rfc3339, out DateTime local)
         {
-            var dto = DateTimeOffset.Parse(rfc3339, CultureInfo.InvariantCulture, DateTimeStyles.None);
-            return DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(dto, TimeZoneInfo.Local).DateTime, DateTimeKind.Unspecified);
+            local = default;
+            if (!DateTimeOffset.TryParse(rfc3339, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto)) return false;
+            try
+            {
+                local = DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(dto, TimeZoneInfo.Local).DateTime, DateTimeKind.Unspecified);
+                return true;
+            }
+            catch (ArgumentOutOfRangeException) { return false; } // poza zakresem DateTime po przesunięciu strefy
         }
 
         /// <summary>Czas lokalny komputera → RFC 3339 z przesunięciem (np. 2026-11-03T10:00:00+01:00).</summary>

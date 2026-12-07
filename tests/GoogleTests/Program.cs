@@ -95,6 +95,20 @@ Check("SEC-07: revoke 400 invalid_token -> true (już nieważny)", await Revoke(
 Check("SEC-07: revoke 503 -> false", !await Revoke(HttpStatusCode.ServiceUnavailable, ""));
 Check("SEC-07: revoke 400 inny błąd -> false", !await Revoke(HttpStatusCode.BadRequest, "{\"error\":\"invalid_request\"}"));
 
+// SEC-19: jedno nietypowe wydarzenie nie przerywa synchronizacji kalendarza
+const string oddEvents = "{\"items\":[" +
+    "{\"id\":\"ok\",\"summary\":\"Dobre\",\"start\":{\"dateTime\":\"2026-11-13T10:00:00+01:00\"},\"end\":{\"dateTime\":\"2026-11-13T11:00:00+01:00\"}}," +
+    "{\"id\":\"badDate\",\"summary\":\"Zła data\",\"start\":{\"date\":\"2026-13-45\"},\"end\":{\"date\":\"2026-13-46\"}}," +
+    "{\"id\":\"badStart\",\"summary\":\"Tekst\",\"start\":\"tekst\",\"end\":\"tekst\"}," +
+    "{\"id\":\"edge\",\"summary\":\"Koniec świata\",\"start\":{\"dateTime\":\"2026-11-13T10:00:00+01:00\"},\"end\":{\"dateTime\":\"9999-12-31T23:59:59-14:00\"}}," +
+    "42]}";
+var oddApi = new GoogleCalendarClient(new GoogleAuth(client, new HttpClient(new EventsHandler(oddEvents)), () => "RT-1"), new HttpClient(new EventsHandler(oddEvents)));
+List<CalEvent>? oddList = null;
+string? oddErr = null;
+try { oddList = await oddApi.ListEventsAsync("primary", new DateTime(2026, 11, 1), new DateTime(2026, 12, 1), CancellationToken.None); }
+catch (Exception ex) { oddErr = ex.GetType().Name + ": " + ex.Message; }
+Check("SEC-19: nietypowe elementy pominięte, poprawne zostaje", oddErr == null && oddList!.Count == 1 && oddList[0].Uid == "ok", oddErr ?? string.Join(",", oddList!.Select(e => e.Uid)));
+
 // SEC-13: źródło rozłączonego konta nie odtwarza pamięci podręcznej
 var spy = new SpyCache();
 await new GoogleCalendarSource("ci@group.calendar.google.com", "Praca", "#D50000", api, spy, () => false).LoadAsync(CancellationToken.None);
@@ -201,4 +215,16 @@ class FixedHandler : HttpMessageHandler
     public FixedHandler(HttpStatusCode code, string body) { _code = code; _body = body; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
         Task.FromResult(new HttpResponseMessage(_code) { Content = new StringContent(_body, Encoding.UTF8, "application/json") });
+}
+
+/// <summary>Token i jedna stała odpowiedź z listą wydarzeń (SEC-19).</summary>
+class EventsHandler : HttpMessageHandler
+{
+    private readonly string _events;
+    public EventsHandler(string events) => _events = events;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(r.RequestUri!.Host == "oauth2.googleapis.com" ? "{\"access_token\":\"AT\",\"expires_in\":3599}" : _events, Encoding.UTF8, "application/json"),
+        });
 }
