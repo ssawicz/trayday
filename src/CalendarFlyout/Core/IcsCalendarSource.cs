@@ -222,18 +222,38 @@ namespace CalendarFlyout.Core
         }
 
         /// <summary>
-        /// Adres startowy, który użytkownik na pewno wpisał jako lokalny: localhost, literał IP z sieci prywatnej
-        /// albo nazwa, której wszystkie adresy są prywatne. Nieudane, puste albo mieszane rozwiązanie = nie.
+        /// Adres startowy, który użytkownik na pewno wpisał jako lokalny: localhost, literał IP z sieci lokalnej
+        /// albo nazwa, której wszystkie adresy są w sieci lokalnej (<see cref="IsClearlyLocalAddress"/>).
+        /// Nieudane, puste albo mieszane rozwiązanie = nie.
         /// </summary>
         internal static async Task<bool> IsUserPrivateStartAsync(Uri uri, CancellationToken ct)
         {
             if (uri.IsLoopback) return true;
-            if (IPAddress.TryParse(uri.DnsSafeHost, out var literal)) return IsPrivateAddress(literal);
+            if (IPAddress.TryParse(uri.DnsSafeHost, out var literal)) return IsClearlyLocalAddress(literal);
             IPAddress[] addrs;
             try { addrs = await ResolveHost(uri.DnsSafeHost, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { throw; }
             catch (Exception) { return false; }
-            return addrs.Length > 0 && addrs.All(IsPrivateAddress);
+            return addrs.Length > 0 && addrs.All(IsClearlyLocalAddress);
+        }
+
+        /// <summary>
+        /// Jednoznacznie lokalny adres, który zdejmuje blokadę przekierowań: pętla zwrotna, sieci prywatne IPv4
+        /// (10/8, 172.16/12, 192.168/16), link-local i ULA IPv6. Inaczej niż <see cref="IsPrivateAddress"/>
+        /// (lista celów, do których nie wolno się połączyć, domyślnie „nie”) zakresy specjalne, tłumaczone
+        /// i zarezerwowane (Teredo, NAT64, CGNAT, dokumentacja) nie dają tu zaufania.
+        /// </summary>
+        internal static bool IsClearlyLocalAddress(IPAddress a)
+        {
+            if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+            if (IPAddress.IsLoopback(a)) return true;
+            var b = a.GetAddressBytes();
+            if (a.AddressFamily == AddressFamily.InterNetworkV6)
+                return a.IsIPv6LinkLocal || (b[0] & 0xFE) == 0xFC; // fe80::/10, ULA fc00::/7
+            return b[0] == 10
+                || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                || (b[0] == 192 && b[1] == 168)
+                || (b[0] == 169 && b[1] == 254);
         }
 
         /// <summary>

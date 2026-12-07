@@ -413,6 +413,7 @@ int rebindCalls = 0;
 IcsCalendarSource.ResolveHost = (h, ct) => h switch
 {
     "mixed.example" => Task.FromResult(new[] { IPAddress.Parse("203.0.113.5"), IPAddress.Parse("10.0.0.5") }),
+    "teredo.example" => Task.FromResult(new[] { IPAddress.Parse("2001:0:4136:e378:8000:63bf:3fff:fdd2") }),
     "dnsfail.example" => Task.FromException<IPAddress[]>(new System.Net.Sockets.SocketException(11001)),
     "rebind.example" => Task.FromResult(new[] { IPAddress.Parse(++rebindCalls == 1 ? "203.0.113.7" : "127.0.0.1") }),
     _ => baseResolve(h, ct),
@@ -421,6 +422,14 @@ var (e8, h8) = await LoadVia("https://mixed.example/cal.ics", u => u.Host == "mi
 Check("SEC-15: start z mieszanym DNS -> przekierowanie na 192.168.1.1 odrzucone", e8 == "przekierowanie na adres lokalny" && !h8.Requested.Any(u => u.Host == "192.168.1.1"), e8);
 var (e9, _) = await LoadVia("https://dnsfail.example/cal.ics", u => u.Host == "dnsfail.example" ? Redirect("https://192.168.1.1/x") : Ok());
 Check("SEC-15: start z nieudanym DNS -> przekierowanie na 192.168.1.1 odrzucone", e9 == "przekierowanie na adres lokalny", e9);
+var (e10, _) = await LoadVia("https://teredo.example/cal.ics", u => u.Host == "teredo.example" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: start na adres Teredo nie zdejmuje blokady przekierowań", e10 == "przekierowanie na adres lokalny", e10);
+var (e11, _) = await LoadVia("https://[2001:db8::1]/cal.ics", u => u.Host != "192.168.1.1" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: start na adres dokumentacyjny IPv6 nie zdejmuje blokady przekierowań", e11 == "przekierowanie na adres lokalny", e11);
+Check("SEC-15: jednoznacznie lokalne: 10.1.2.3, 192.168.0.1, fd00::1, fe80::1, ::1",
+    new[] { "10.1.2.3", "192.168.0.1", "fd00::1", "fe80::1", "::1", "127.0.0.1" }.All(x => IcsCalendarSource.IsClearlyLocalAddress(IPAddress.Parse(x))));
+Check("SEC-15: niejednoznaczne nie dają zaufania: 100.64.0.1, 0.0.0.0, Teredo, 64:ff9b:1::1, 2001:db8::1",
+    new[] { "100.64.0.1", "0.0.0.0", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "64:ff9b:1::a00:1", "2001:db8::1", "203.0.113.1" }.All(x => !IcsCalendarSource.IsClearlyLocalAddress(IPAddress.Parse(x))));
 
 // SEC-15 po przeglądzie: adresy IPv6 z osadzonym IPv4 i multicast
 Check("SEC-15: NAT64 64:ff9b::10.0.0.1 prywatny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("64:ff9b::a00:1")));
