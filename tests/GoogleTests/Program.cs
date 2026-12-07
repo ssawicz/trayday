@@ -19,8 +19,8 @@ void Check(string name, bool ok, string? info = null)
 }
 
 // --- client_secret.json
-var client = GoogleClientInfo.Parse("{\"installed\":{\"client_id\":\"123-abc.apps.googleusercontent.com\",\"client_secret\":\"GOCSPX-xyz\",\"redirect_uris\":[\"http://localhost\"]}}");
-Check("client json", client.ClientId == "123-abc.apps.googleusercontent.com" && client.ClientSecret == "GOCSPX-xyz");
+var client = GoogleClientInfo.Parse("{\"installed\":{\"client_id\":\"123-abc.apps.googleusercontent.com\",\"client_secret\":\"test-client-secret\",\"redirect_uris\":[\"http://localhost\"]}}");
+Check("client json", client.ClientId == "123-abc.apps.googleusercontent.com" && client.ClientSecret == "test-client-secret");
 bool webRejected = false; try { GoogleClientInfo.Parse("{\"web\":{\"client_id\":\"a.apps.googleusercontent.com\",\"client_secret\":\"b\"}}"); } catch (FormatException) { webRejected = true; }
 Check("klient web odrzucony", webRejected);
 

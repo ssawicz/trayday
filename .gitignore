@@ -4,3 +4,18 @@ dist/
 dist-installer/
 .vs/
 *.user
+
+# sekrety i dane lokalne (SEC-40)
+client_secret*.json
+*.pfx
+*.p12
+*.snk
+*.pem
+.env
+.env.*
+settings.json
+settings.json.*
+secrets.json
+secrets.json.*
+error.log
+TestResults/
