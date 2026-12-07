@@ -89,6 +89,34 @@ namespace CalendarFlyout.Core
         /// </summary>
         public static bool DropLegacyKeys(List<string> shown) => shown.RemoveAll(IsLegacyKey) > 0;
 
+        /// <summary>Najwięcej wydarzeń sprawdzanych w jednym <see cref="Due"/> (obce .ics z tysiącami wydarzeń).</summary>
+        public const int MaxEventsPerCheck = 5000;
+        /// <summary>Najwięcej zapamiętanych kluczy pokazanych przypomnień.</summary>
+        public const int MaxShownKeys = 20000;
+
+        /// <summary>
+        /// Czyści listę pokazanych przypomnień: klucze wydarzeń sprzed 2 dni, klucze za długie, a przy przekroczeniu
+        /// limitu najstarsze według daty wydarzenia (nie według kolejności dodania, więc świeże klucze zostają).
+        /// </summary>
+        public static void Prune(List<string> shown, DateTime now)
+        {
+            var cutoff = now.AddDays(-2).ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
+            shown.RemoveAll(k =>
+            {
+                if (k.Length > MaxKeyLength) return true;
+                var parts = k.Split('|');
+                return parts.Length >= 3 && string.CompareOrdinal(parts[^2], cutoff) < 0;
+            });
+            if (shown.Count > MaxShownKeys)
+            {
+                var keep = shown
+                    .OrderByDescending(k => k.Split('|') is { Length: >= 3 } p ? p[^2] : "", StringComparer.Ordinal)
+                    .Take(MaxShownKeys).ToList();
+                shown.Clear();
+                shown.AddRange(keep);
+            }
+        }
+
         /// <summary>
         /// Przypomnienia, które należy pokazać teraz (bez już pokazanych). Terminy wcześniejsze niż
         /// <paramref name="since"/> (np. sprzed włączenia przypomnień) nie są nadrabiane.
@@ -97,7 +125,7 @@ namespace CalendarFlyout.Core
         {
             var result = new List<DueReminder>();
             if (!s.Enabled || !IsWorkTime(now, s)) return result;
-            foreach (var e in events)
+            foreach (var e in events.Take(MaxEventsPerCheck))
             {
                 var start = EffectiveStart(e, s);
                 if (start <= now) continue;

@@ -280,6 +280,9 @@ namespace CalendarFlyout
                 var shown = new HashSet<string>(_settings.ShownReminders);
                 var due = ReminderPlanner.Due(events, now, s, shown, _settings.RemindersSince);
                 if (due.Count == 0) return;
+                // zbiorczy dymek najwyżej co 15 minut; zaległe przypomnienia nie są gubione, tylko czekają
+                if (due.Count > 1 && now - _lastReminderBalloon < TimeSpan.FromMinutes(15)) return;
+                _lastReminderBalloon = now;
 
                 _settings.ShownReminders.AddRange(due.Select(d => d.Key));
                 PruneShownReminders(now);
@@ -289,18 +292,10 @@ namespace CalendarFlyout
             catch (Exception ex) { ErrorLog.Write(ex); }
         }
 
+        private DateTime _lastReminderBalloon = DateTime.MinValue;
+
         /// <summary>Usuwa klucze wydarzeń, które już minęły (klucz zawiera początek wydarzenia yyyyMMddHHmm).</summary>
-        private void PruneShownReminders(DateTime now)
-        {
-            var cutoff = now.AddDays(-2).ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
-            _settings.ShownReminders.RemoveAll(k =>
-            {
-                var parts = k.Split('|');
-                return parts.Length >= 3 && string.CompareOrdinal(parts[^2], cutoff) < 0;
-            });
-            _settings.ShownReminders.RemoveAll(k => k.Length > ReminderPlanner.MaxKeyLength);
-            if (_settings.ShownReminders.Count > 1000) _settings.ShownReminders.RemoveRange(0, _settings.ShownReminders.Count - 1000);
-        }
+        private void PruneShownReminders(DateTime now) => ReminderPlanner.Prune(_settings.ShownReminders, now);
 
         private void ShowReminders(IReadOnlyList<DueReminder> due, DateTime now)
         {

@@ -352,6 +352,22 @@ var spoof = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Kal\\nendarz‮\r
 var spoofEv = spoof.GetEvents(new DateTime(2026, 11, 10), new DateTime(2026, 11, 11)).Single();
 Check("SEC-09: tytuł z .ics bez nowych linii i U+202E", !spoofEv.Title.Contains('\n') && !spoofEv.Title.Contains('‮') && spoof.CalendarName == "Kal endarz", spoofEv.Title);
 
+// SEC-18: ponad 1000 wydarzeń w oknie przypomnień
+var many = Enumerable.Range(0, 1500).Select(i => Ev("m" + i, new DateTime(2026, 12, 15, 10, 0, 0).AddMinutes(i % 300))).ToList();
+var shownMany = new HashSet<string>();
+var dueMany = ReminderPlanner.Due(many, new DateTime(2026, 12, 14, 15, 0, 0), rs, shownMany);
+foreach (var d in dueMany) shownMany.Add(d.Key);
+var dueAgain = ReminderPlanner.Due(many, new DateTime(2026, 12, 14, 15, 1, 0), rs, shownMany);
+Check("SEC-18: 1500 wydarzeń -> raz, potem 0", dueMany.Count == 1500 && dueAgain.Count == 0, $"{dueMany.Count}, {dueAgain.Count}");
+var keyList = dueMany.Select(d => d.Key).ToList();
+ReminderPlanner.Prune(keyList, new DateTime(2026, 12, 14, 15, 0, 0));
+Check("SEC-18: przycinanie nie usuwa 1500 przyszłych kluczy", keyList.Count == 1500);
+var overLimit = Enumerable.Range(0, ReminderPlanner.MaxShownKeys + 10)
+    .Select(i => ReminderPlanner.KeyOf(Ev("o" + i, new DateTime(2027, 1, 1).AddMinutes(i)), ReminderKind.DayBefore)).ToList();
+var newest = overLimit[^1];
+ReminderPlanner.Prune(overLimit, new DateTime(2026, 12, 14));
+Check("SEC-18: ponad limit -> zostają najnowsze według daty", overLimit.Count == ReminderPlanner.MaxShownKeys && overLimit.Contains(newest));
+
 // SEC-17: nieznane TZID nie rosną w statycznym ZoneCache
 var zonesBefore = IcsCalendar.ZoneCacheCount;
 var tzIcs = new System.Text.StringBuilder("BEGIN:VCALENDAR\r\n");
