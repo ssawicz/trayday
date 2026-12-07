@@ -189,6 +189,8 @@ namespace CalendarFlyout.UI
 
             _settings.Calendars.Remove(_editing);
             _cache.Delete(_editing.Id);
+            _settings.ShownReminders.Clear();
+            _settings.RemindersSince = DateTime.Now;
             _store.Save(_settings);
             _store.PurgeBackups();
             RefreshList();

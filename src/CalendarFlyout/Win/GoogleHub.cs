@@ -132,6 +132,9 @@ namespace CalendarFlyout.Win
             acc.AccountName = null;
             acc.Calendars.Clear();
             _client = null;
+            // klucze pokazanych przypomnień też dotyczą wydarzeń tego konta
+            _settings.ShownReminders.Clear();
+            _settings.RemindersSince = DateTime.Now;
             _store.Save(_settings);
             _store.PurgeBackups();
         }

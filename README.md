@@ -144,7 +144,8 @@ Jeśli komputer był wyłączony, zaległe przypomnienie pokaże się w najbliż
 
 - Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API i Microsoft Graph, jeśli połączysz konta, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie nie zawiera danych z programu i można je wyłączyć w Ustawieniach na stronie „Ogólne” („Informuj o nowych wersjach”).
 - Tajny adres iCal daje odczyt kalendarza każdemu, kto go zna, więc traktuj go jak hasło. Program zapisuje adresy tylko zaszyfrowane DPAPI (kluczem konta Windows) w `%APPDATA%\CalendarFlyout\settings.json`, nie pokazuje ich w oknie i nie zapisuje w logach.
-- Pobrane pliki .ics leżą w zaszyfrowanej pamięci podręcznej w `%LOCALAPPDATA%\CalendarFlyout\cache`, dzięki czemu program pokazuje wydarzenia także bez sieci.
+- Pobrane pliki .ics leżą w zaszyfrowanej pamięci podręcznej w `%LOCALAPPDATA%\CalendarFlyout\cache`, dzięki czemu program pokazuje wydarzenia także bez sieci. Nazwy plików są skrótami, bez identyfikatorów kalendarzy.
+- Jawnie (bez szyfrowania) w `settings.json` leżą: nazwa albo adres e-mail połączonych kont, nazwy i identyfikatory wybranych kalendarzy (identyfikator kalendarza Google bywa adresem e-mail osoby, która go udostępniła), kolory i ustawienia. Znaczniki pokazanych przypomnień są skrótami bez tytułów; „Rozłącz” i usunięcie kalendarza je czyszczą.
 - Jeśli adres wyciekł, kliknij w Google „Resetuj” przy tajnym adresie i wklej nowy w programie.
 - „Dołącz” otwiera tylko linki `https://` na znanych serwisach spotkań, więc wydarzenie od obcej osoby nie uruchomi dowolnego adresu.
 - Program działa bez uprawnień administratora. Autostart to wpis w `HKCU\...\Run`.

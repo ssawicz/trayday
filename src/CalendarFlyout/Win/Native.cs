@@ -1,8 +1,10 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CalendarFlyout.Core;
 using Microsoft.Win32;
 
@@ -129,10 +131,31 @@ namespace CalendarFlyout.Win
     /// <summary>Cache plików .ics zaszyfrowany DPAPI (%LOCALAPPDATA%\CalendarFlyout\cache).</summary>
     internal sealed class DpapiFileCache : ITextCache
     {
-        private static string PathFor(string key)
+        /// <summary>
+        /// Nazwa pliku bez jawnych identyfikatorów (np. adresu e-mail kalendarza Google): prefiks źródła
+        /// („g_” Google, „m_” Microsoft, „x_” iCal) i skrót SHA-256 klucza.
+        /// </summary>
+        internal static string FileNameFor(string key)
         {
-            foreach (var c in Path.GetInvalidFileNameChars()) key = key.Replace(c, '_');
-            return Path.Combine(AppPaths.Cache, key + ".bin");
+            var prefix = key.Length > 1 && key[1] == ':' && char.IsAsciiLetterLower(key[0]) ? key[..1] + "_" : "x_";
+            var h = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)), 0, 16);
+            return prefix + h + ".bin";
+        }
+
+        private static string PathFor(string key) => Path.Combine(AppPaths.Cache, FileNameFor(key));
+
+        private static readonly Regex CurrentName = new(@"^[a-z]_[0-9A-F]{32}\.bin$", RegexOptions.CultureInvariant);
+
+        /// <summary>Usuwa pliki ze starymi nazwami (jawny klucz); pamięć podręczna odbuduje się przy odświeżeniu.</summary>
+        public static void RemoveLegacyFiles()
+        {
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(AppPaths.Cache, "*.bin"))
+                    if (!CurrentName.IsMatch(Path.GetFileName(f)))
+                        try { File.Delete(f); } catch { }
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
         }
 
         public string? Read(string key)

@@ -74,6 +74,7 @@ namespace CalendarFlyout
             _store = new SettingsStore();
             _settings = _store.Load();
             _cache = new DpapiFileCache();
+            DpapiFileCache.RemoveLegacyFiles();
             _svc = new CalendarService();
             _google = new GoogleHub(_settings, _store, _http, _cache);
             _microsoft = new MicrosoftHub(_settings, _store, _http, _cache);
