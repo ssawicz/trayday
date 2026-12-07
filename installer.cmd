@@ -31,8 +31,9 @@ if not defined VERSION (
 echo Buduje TrayDay %VERSION% z wbudowanym .NET...
 if exist dist-installer rmdir /s /q dist-installer
 dotnet publish src\CalendarFlyout\CalendarFlyout.csproj -c Release -r win-x64 --self-contained true ^
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true ^
-    -p:DebugType=none -o dist-installer
+    -p:PublishSingleFile=true -p:DebugType=none -o dist-installer
+rem Natywne DLL WPF zostaja obok exe (bez IncludeNativeLibrariesForSelfExtract): inaczej host .NET
+rem wypakowuje je do %%TEMP%%\.net i laduje stamtad bez sprawdzania (SEC-24).
 if errorlevel 1 goto :fail
 
 echo.

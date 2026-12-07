@@ -25,6 +25,10 @@ Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wyd
 - Logowanie Google i Microsoft nie kończy się już błędem, gdy z lokalnym portem logowania połączy się inny proces albo przeglądarka otworzy połączenie na zapas (SEC-20). Połączenia są obsługiwane równolegle, a port jest zamykany zaraz po otrzymaniu kodu. Przy logowaniu Microsoft program nie przechodzi po cichu na sam adres IPv4, gdy port na [::1] jest zajęty, tylko szuka innego portu (SEC-21).
 - Biblioteki systemowe (m.in. `crypt32.dll`, która szyfruje tokeny) są ładowane tylko z katalogu System32, nigdy z folderu programu (SEC-25).
 - Inny program nie może już po cichu zablokować uruchomienia TrayDay, zakładając obiekt o tej samej nazwie (SEC-26). Nazwy obiektów pojedynczej instancji zawierają identyfikator konta; gdy obiekt jest zajęty przez obcy proces, program pokazuje komunikat i zapisuje błąd w `error.log`. Błędy przy starcie i poza wątkiem okien też trafiają do `error.log`.
+- Instalator nie pozwala już wybrać folderu: program trafia zawsze do `%LOCALAPPDATA%\Programs\TrayDay` (SEC-22). Aktualizacja instalacji z innego folderu (np. `C:\TrayDay`) kończy się komunikatem; odinstaluj wtedy starszą wersję i zainstaluj ponownie.
+- Instalator uruchomiony jako administrator ostrzega o tym i nie uruchamia programu po instalacji, a sam TrayDay nie startuje z uprawnieniami administratora (SEC-23).
+- Biblioteki grafiki WPF są instalowane obok programu, zamiast wypakowywania przy każdym starcie do `%TEMP%\.net` (SEC-24). `build.cmd selfcontained` tworzy w `dist` exe i te biblioteki; przenoś cały folder.
+- Instalator zamyka przed aktualizacją tylko TrayDay bieżącego konta, nie innych zalogowanych osób (SEC-38).
 
 ## 1.3.0 - 2026-12-04
 

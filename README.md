@@ -38,7 +38,7 @@ Lista rzeczy do sprawdzenia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TES
 ## 1. Instalacja
 
 Pobierz `TrayDay-Setup-….exe` ze strony [Releases](../../releases) i uruchom. Instalator nie wymaga uprawnień administratora i ma w środku .NET, więc niczego więcej nie trzeba instalować.
-Program trafia do `%LOCALAPPDATA%\Programs\TrayDay`, dostaje skrót w menu Start i, jeśli zostawisz zaznaczoną opcję, uruchamia się razem z Windows.
+Program trafia zawsze do `%LOCALAPPDATA%\Programs\TrayDay` (instalator nie pozwala wybrać innego folderu), dostaje skrót w menu Start i, jeśli zostawisz zaznaczoną opcję, uruchamia się razem z Windows.
 
 Instalator nie ma podpisu cyfrowego, dlatego SmartScreen może pokazać „System Windows ochronił ten komputer”. Kliknij „Więcej informacji”, a potem „Uruchom mimo to”. Możesz też zbudować program ze źródeł (punkt 6).
 
@@ -174,9 +174,9 @@ Jeśli komputer był wyłączony, zaległe przypomnienie pokaże się w najbliż
 1. Zainstaluj .NET 10 SDK: `winget install Microsoft.DotNet.SDK.10`, potem otwórz nowy terminal.
 2. W folderze projektu uruchom `build.cmd`. Gotowy plik to `dist\CalendarFlyout.exe`; wymaga .NET 10 Desktop Runtime.
 
-`build.cmd selfcontained` buduje plik .exe z .NET w środku (około 70 MB). Projekt nie ma zależności NuGet.
+`build.cmd selfcontained` buduje plik .exe z .NET w środku (około 70 MB) i obok niego kilka bibliotek DLL grafiki WPF; przenoś cały folder `dist`. Projekt nie ma zależności NuGet.
 
-Wersji przenośnej nie uruchamiaj z folderu Pobrane ani z innego katalogu, do którego zapisują inne programy lub konta. Trzymaj `CalendarFlyout.exe` np. w `%LOCALAPPDATA%\Programs\TrayDay`.
+Wersji przenośnej nie uruchamiaj z folderu Pobrane ani z innego katalogu, do którego zapisują inne programy lub konta. Trzymaj `CalendarFlyout.exe` np. w `%LOCALAPPDATA%\Programs\TrayDay`. Program nie uruchomi się z uprawnieniami administratora.
 
 ### Instalator
 

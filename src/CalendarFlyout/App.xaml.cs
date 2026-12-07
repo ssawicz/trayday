@@ -59,6 +59,16 @@ namespace CalendarFlyout
                 return;
             }
 
+            // Program przetwarza zaproszenia i pliki iCal od obcych osób, więc nie działa z pełnym tokenem
+            // administratora (np. uruchomiony przez instalator „Jako administrator”) (SEC-23).
+            if (IsElevated())
+            {
+                MessageBox.Show("Uruchom TrayDay bez uprawnień administratora (zwykłym dwuklikiem albo z menu Start).",
+                    "TrayDay", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown(1);
+                return;
+            }
+
             // Jedna instancja; druga tylko prosi pierwszą o pokazanie okna. Nazwy z SID użytkownika, żeby obiekt
             // o stałej nazwie, założony przez inny proces lub konto w tej sesji, nie blokował programu (SEC-26).
             var (instanceName, showEventName) = InstanceObjectNames();
@@ -431,6 +441,16 @@ namespace CalendarFlyout
             try { sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "nosid"; }
             catch { sid = "nosid"; }
             return ($@"Local\TrayDay.{sid}.Instance", $@"Local\TrayDay.{sid}.Show");
+        }
+
+        private static bool IsElevated()
+        {
+            try
+            {
+                using var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+                return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            }
+            catch { return false; }
         }
 
         /// <summary>Czy w tej sesji działa inny proces TrayDay (ten sam plik wykonywalny).</summary>
