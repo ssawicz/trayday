@@ -191,7 +191,10 @@ namespace CalendarFlyout.Win
         }
     }
 
-    /// <summary>Ustawienia w %APPDATA%\CalendarFlyout\settings.json (adresy iCal tylko zaszyfrowane).</summary>
+    /// <summary>
+    /// Preferencje w %APPDATA%\CalendarFlyout\settings.json (profil Roaming, bez sekretów), a sekrety
+    /// (zaszyfrowane DPAPI tokeny, dane klienta OAuth, adresy iCal) w %LOCALAPPDATA%\CalendarFlyout\secrets.json.
+    /// </summary>
     internal sealed class SettingsStore
     {
         private static readonly JsonSerializerOptions Opts = new() { WriteIndented = true };
@@ -199,6 +202,7 @@ namespace CalendarFlyout.Win
         private const long MaxFileBytes = 8 * 1024 * 1024;
         private string FilePath => Path.Combine(AppPaths.Roaming, "settings.json");
         private string BackupPath => FilePath + ".bak";
+        private string SecretsPath => Path.Combine(AppPaths.Local, "secrets.json");
 
         /// <summary>
         /// Odczyt pliku ustawień i kopii .bak się nie udał. Automatyczne zapisy są wtedy pomijane,
@@ -212,8 +216,28 @@ namespace CalendarFlyout.Win
 
         public AppSettings Load()
         {
+            var s = LoadPreferences(out var raw);
+            var secrets = LoadSecrets();
+            // wersje do 1.3.0 trzymały sekrety w settings.json (Roaming): przenosimy je do secrets.json
+            var legacy = raw != null ? SettingsSecrets.ReadLegacy(raw) : new LocalSecrets();
+            SettingsSecrets.Apply(s, secrets, legacy);
+            if (!legacy.IsEmpty && !LoadFailed)
+            {
+                try
+                {
+                    Save(s);        // najpierw secrets.json, potem settings.json bez pól Protected*
+                    PurgeBackups(); // kopie .bak/.broken w Roaming mają jeszcze stare sekrety
+                }
+                catch (Exception ex) { ErrorLog.Write(ex); }
+            }
+            return s;
+        }
+
+        private AppSettings LoadPreferences(out string? raw)
+        {
+            raw = null;
             if (!File.Exists(FilePath)) return new AppSettings();
-            if (TryRead(FilePath, out var s)) return s;
+            if (TryRead(FilePath, out AppSettings? s, out raw)) return s!;
 
             // uszkodzony plik: kopia bez nadpisywania poprzednich, potem próba kopii zapasowej
             try
@@ -224,27 +248,38 @@ namespace CalendarFlyout.Win
             }
             catch (Exception ex) { ErrorLog.Write(ex); }
 
-            if (File.Exists(BackupPath) && TryRead(BackupPath, out var bak))
+            if (File.Exists(BackupPath) && TryRead(BackupPath, out AppSettings? bak, out raw))
             {
                 RestoredFromBackup = true;
-                return bak;
+                return bak!;
             }
+            raw = null;
             LoadFailed = true;
             return new AppSettings();
         }
 
-        private static bool TryRead(string path, out AppSettings settings)
+        private LocalSecrets LoadSecrets()
         {
-            settings = null!;
+            if (File.Exists(SecretsPath) && TryRead(SecretsPath, out LocalSecrets? s, out _)) return s!;
+            if (File.Exists(SecretsPath + ".bak") && TryRead(SecretsPath + ".bak", out LocalSecrets? bak, out _)) return bak!;
+            return new LocalSecrets();
+        }
+
+        private static bool TryRead<T>(string path, out T? value, out string? raw) where T : class
+        {
+            value = null;
+            raw = null;
             try
             {
                 if (new FileInfo(path).Length > MaxFileBytes) throw new InvalidDataException("plik ustawień jest za duży");
-                settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Opts) ?? throw new InvalidDataException("pusty plik ustawień");
+                raw = File.ReadAllText(path);
+                value = JsonSerializer.Deserialize<T>(raw, Opts) ?? throw new InvalidDataException("pusty plik ustawień");
                 return true;
             }
             catch (Exception ex)
             {
                 ErrorLog.Write(ex);
+                raw = null;
                 return false;
             }
         }
@@ -263,29 +298,40 @@ namespace CalendarFlyout.Win
             lock (SaveLock)
             {
                 if (LoadFailed && !force) return;
-                var tmp = FilePath + ".tmp";
-                // trwały zapis: po zaniku zasilania settings.json jest stary albo nowy, nigdy pusty
-                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-                {
-                    JsonSerializer.Serialize(fs, s, Opts);
-                    fs.Flush(flushToDisk: true);
-                }
-                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, BackupPath, ignoreMetadataErrors: true);
-                else File.Move(tmp, FilePath);
+                // sekrety najpierw: przerwany zapis nigdy nie gubi tokenów (stary settings.json je jeszcze ma)
+                WriteDurable(SecretsPath, SettingsSecrets.Extract(s));
+                WriteDurable(FilePath, s);
                 LoadFailed = false;
             }
         }
 
+        /// <summary>Trwały zapis: po zaniku zasilania plik jest stary albo nowy, nigdy pusty.</summary>
+        private static void WriteDurable<T>(string path, T value)
+        {
+            var tmp = path + ".tmp";
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                JsonSerializer.Serialize(fs, value, Opts);
+                fs.Flush(flushToDisk: true);
+            }
+            if (File.Exists(path)) File.Replace(tmp, path, path + ".bak", ignoreMetadataErrors: true);
+            else File.Move(tmp, path);
+        }
+
         /// <summary>
-        /// Usuwa kopie ustawień (.bak, .tmp, .broken*), w których mogą zostać zaszyfrowane tokeny i adresy.
-        /// Wołane po „Rozłącz” i po usunięciu kalendarza, po udanym zapisie.
+        /// Usuwa kopie ustawień i sekretów (.bak, .tmp, .broken*), w których mogą zostać zaszyfrowane tokeny
+        /// i adresy. Wołane po „Rozłącz”, po usunięciu kalendarza i po migracji, po udanym zapisie.
         /// </summary>
         public void PurgeBackups()
         {
             lock (SaveLock)
             {
-                var dir = Path.GetDirectoryName(FilePath)!;
-                foreach (var pattern in new[] { "settings.json.bak", "settings.json.tmp", "settings.json.broken*" })
+                var targets = new[]
+                {
+                    (Dir: AppPaths.Roaming, Pattern: "settings.json.bak"), (AppPaths.Roaming, "settings.json.tmp"), (AppPaths.Roaming, "settings.json.broken*"),
+                    (AppPaths.Local, "secrets.json.bak"), (AppPaths.Local, "secrets.json.tmp"),
+                };
+                foreach (var (dir, pattern) in targets)
                     foreach (var f in Directory.EnumerateFiles(dir, pattern))
                         try { File.Delete(f); } catch (Exception ex) { ErrorLog.Write(ex); }
                 BrokenCopyPath = null;

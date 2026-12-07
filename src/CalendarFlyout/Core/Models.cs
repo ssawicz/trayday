@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -74,6 +75,7 @@ namespace CalendarFlyout.Core
         public string Name { get; set; } = "";
         public string Color { get; set; } = "#039BE5";
         /// <summary>Adres iCal zaszyfrowany DPAPI (Base64). Nigdy nie zapisujemy go jawnie.</summary>
+        [JsonIgnore] // sekret: tylko w %LOCALAPPDATA%\CalendarFlyout\secrets.json (SEC-10)
         public string ProtectedUrl { get; set; } = "";
         public bool Enabled { get; set; } = true;
     }
@@ -90,8 +92,10 @@ namespace CalendarFlyout.Core
     public sealed class GoogleAccountConfig
     {
         /// <summary>client_id + client_secret zaszyfrowane DPAPI (Base64).</summary>
+        [JsonIgnore] // sekret: tylko w %LOCALAPPDATA%\CalendarFlyout\secrets.json (SEC-10)
         public string ProtectedClient { get; set; } = "";
         /// <summary>Refresh token zaszyfrowany DPAPI (Base64).</summary>
+        [JsonIgnore] // sekret: tylko w %LOCALAPPDATA%\CalendarFlyout\secrets.json (SEC-10)
         public string ProtectedRefreshToken { get; set; } = "";
         public string? AccountName { get; set; }
         public List<GoogleCalendarSelection> Calendars { get; set; } = new();
@@ -102,6 +106,7 @@ namespace CalendarFlyout.Core
         /// <summary>Identyfikator aplikacji (klienta) z Microsoft Entra, gdy użytkownik podał własny. Nie jest tajny.</summary>
         public string? ClientId { get; set; }
         /// <summary>Refresh token zaszyfrowany DPAPI (Base64). Microsoft wymienia go przy każdym odświeżeniu.</summary>
+        [JsonIgnore] // sekret: tylko w %LOCALAPPDATA%\CalendarFlyout\secrets.json (SEC-10)
         public string ProtectedRefreshToken { get; set; } = "";
         public string? AccountName { get; set; }
         /// <summary>Wybór kalendarzy; ten sam kształt co dla Google (Id, Name, Color, Enabled, CanWrite).</summary>

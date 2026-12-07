@@ -302,6 +302,34 @@ var legacy = new List<string> { "uid1|cal|202612151000|24h", new string('x', 500
 Check("SEC-05: migracja usuwa stare klucze, zostawia nowe", ReminderPlanner.DropLegacyKeys(legacy) && legacy.Count == 1 && legacy[0] == keyA
     && !ReminderPlanner.DropLegacyKeys(legacy));
 
+// SEC-10: sekrety poza settings.json (Roaming), migracja ze starego formatu
+var withSecrets = new AppSettings
+{
+    Calendars = { new CalendarConfig { Id = "c1", Name = "Praca", ProtectedUrl = "URL-BLOB" } },
+    Google = new GoogleAccountConfig { ProtectedClient = "CLIENT-BLOB", ProtectedRefreshToken = "G-RT-BLOB", AccountName = "a@b" },
+    Microsoft = new MicrosoftAccountConfig { ProtectedRefreshToken = "M-RT-BLOB" },
+};
+var prefsJson = System.Text.Json.JsonSerializer.Serialize(withSecrets);
+Check("SEC-10: settings.json bez pól Protected*", !prefsJson.Contains("Protected") && !prefsJson.Contains("BLOB") && prefsJson.Contains("Praca"));
+var extracted = SettingsSecrets.Extract(withSecrets);
+var reloaded = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(prefsJson)!;
+SettingsSecrets.Apply(reloaded, extracted);
+Check("SEC-10: sekrety wracają z secrets.json",
+    reloaded.Calendars[0].ProtectedUrl == "URL-BLOB" && reloaded.Google!.ProtectedClient == "CLIENT-BLOB" && reloaded.Google.ProtectedRefreshToken == "G-RT-BLOB" && reloaded.Microsoft!.ProtectedRefreshToken == "M-RT-BLOB");
+const string legacyJson = "{\"Calendars\":[{\"Id\":\"c1\",\"Name\":\"Praca\",\"ProtectedUrl\":\"OLD-URL\"}],\"Google\":{\"ProtectedClient\":\"OLD-CLIENT\",\"ProtectedRefreshToken\":\"OLD-RT\",\"Calendars\":[]},\"Microsoft\":{\"ProtectedRefreshToken\":\"OLD-MRT\",\"Calendars\":[]}}";
+var legacySecrets = SettingsSecrets.ReadLegacy(legacyJson);
+var migrated = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(legacyJson)!;
+Check("SEC-10: stary settings.json nie wczytuje sekretów wprost", migrated.Calendars[0].ProtectedUrl == "" && migrated.Google!.ProtectedRefreshToken == "");
+SettingsSecrets.Apply(migrated, new LocalSecrets(), legacySecrets);
+Check("SEC-10: migracja przenosi sekrety ze starego formatu",
+    !legacySecrets.IsEmpty && migrated.Calendars[0].ProtectedUrl == "OLD-URL" && migrated.Google!.ProtectedClient == "OLD-CLIENT"
+    && migrated.Google.ProtectedRefreshToken == "OLD-RT" && migrated.Microsoft!.ProtectedRefreshToken == "OLD-MRT"
+    && !System.Text.Json.JsonSerializer.Serialize(migrated).Contains("OLD-"));
+var both = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(legacyJson)!;
+SettingsSecrets.Apply(both, new LocalSecrets { GoogleRefreshToken = "NEW-RT" }, legacySecrets);
+Check("SEC-10: secrets.json ma pierwszeństwo przed starym formatem", both.Google!.ProtectedRefreshToken == "NEW-RT" && both.Google.ProtectedClient == "OLD-CLIENT");
+Check("SEC-10: plik bez sekretów -> pusta migracja", SettingsSecrets.ReadLegacy(prefsJson).IsEmpty && SettingsSecrets.ReadLegacy("nie json").IsEmpty);
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 

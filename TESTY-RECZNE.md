@@ -5,7 +5,7 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 ## Jak korzystać
 
 - Przejdź listę na zainstalowanym instalatorze z wydania, nie na budowie ze źródeł: sprawdzasz też instalator.
-- Najlepiej na osobnym koncie Windows albo maszynie wirtualnej. Ustawienia są w `%APPDATA%\CalendarFlyout`, pamięć podręczna w `%LOCALAPPDATA%\CalendarFlyout`: przed testem zrób ich kopię.
+- Najlepiej na osobnym koncie Windows albo maszynie wirtualnej. Ustawienia są w `%APPDATA%\CalendarFlyout`, sekrety (`secrets.json`) i pamięć podręczna w `%LOCALAPPDATA%\CalendarFlyout`: przed testem zrób ich kopię.
 - Przy każdym punkcie zapisz wynik: działa, nie działa (z opisem) albo pominięte (z powodem). Punkt, który nie działa, to zgłoszenie.
 - Dopisek „Potwierdzone” mówi, kiedy punkt ostatnio przeszedł w prawdziwym programie. Punkt bez dopisku nie był jeszcze potwierdzony nigdy.
 - Nowa funkcja dopisuje tu swoje punkty w tym samym commicie, w którym powstaje.
@@ -19,7 +19,7 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Pobrany instalator zgadza się z `SHA256SUMS` (`Get-FileHash TrayDay-Setup-<wersja>.exe`), a `gh attestation verify TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday` potwierdza pochodzenie.
 - [ ] Instalacja nowej wersji na starszą, gdy program działa: instalator zamyka program, ustawienia i kalendarze zostają.
 - [ ] Odinstalowanie: pytanie o usunięcie ustawień; „Nie” zostawia `%APPDATA%\CalendarFlyout`, „Tak” usuwa oba katalogi. Wpis autostartu znika w obu przypadkach.
-- [ ] SEC-14: po połączeniu Google i Microsoft i dodaniu adresu iCal uruchom `unins000.exe /VERYSILENT`: pozostały `settings.json` nie ma niepustych pól `Protected*`, aplikacja znika z myaccount.google.com/connections, katalogu `cache` nie ma. Przy `unins000.exe /VERYSILENT /PURGE` oba katalogi `CalendarFlyout` są usunięte.
+- [ ] SEC-14: po połączeniu Google i Microsoft i dodaniu adresu iCal uruchom `unins000.exe /VERYSILENT`: pozostały `secrets.json` (jeśli został) nie ma niepustych wartości, aplikacja znika z myaccount.google.com/connections, katalogu `cache` nie ma. Przy `unins000.exe /VERYSILENT /PURGE` oba katalogi `CalendarFlyout` są usunięte.
 - [ ] Na czystym systemie bez .NET program startuje (instalator ma .NET w środku).
 
 ## Start i panel
@@ -49,7 +49,7 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Wczytanie pliku klienta OAuth, „Połącz konto Google”, logowanie w przeglądarce; lista kalendarzy pojawia się w ustawieniach.
 - [ ] Przycisk „+” dodaje wydarzenie do wybranego kalendarza; widać je w Kalendarzu Google.
 - [ ] „Rozłącz” unieważnia dostęp (znika z myaccount.google.com/connections) i pokazuje „Rozłączono, dostęp w Google unieważniony”.
-- [ ] SEC-07: „Rozłącz” przy wyłączonej sieci: czerwony komunikat z linkiem myaccount.google.com/connections, token znika z `settings.json`. Wczytanie nowego pliku klienta przy połączonym koncie: stary dostęp znika z myaccount.google.com/connections, lista kalendarzy jest pusta.
+- [ ] SEC-07: „Rozłącz” przy wyłączonej sieci: czerwony komunikat z linkiem myaccount.google.com/connections, token znika z `secrets.json`. Wczytanie nowego pliku klienta przy połączonym koncie: stary dostęp znika z myaccount.google.com/connections, lista kalendarzy jest pusta.
 
 ## Powiadomienia
 
@@ -97,5 +97,6 @@ Pliki testowe .ics można podać przez lokalny serwer https albo wrzucić jako p
 - [ ] SEC-01: wydarzenie z opisem z kilku MB znaków `<`: panel, Ustawienia i przypomnienia działają bez zawieszenia, także po ponownym uruchomieniu (dane z pamięci podręcznej).
 - [ ] SEC-05: `settings.json` z wersji 1.3.0 z kluczami `ShownReminders` w starym formacie (`uid|kalendarz|data|24h`): po starcie nowej wersji lista nie zawiera wpisów dłuższych niż 64 znaki, a pokazane wcześniej przypomnienia się nie powtarzają.
 - [ ] SEC-11: po połączeniu Google w `%LOCALAPPDATA%\CalendarFlyout\cache` są tylko pliki `g_`/`m_`/`x_` + 32 znaki hex, bez `@` w nazwie; pliki ze starymi nazwami znikają po pierwszym starcie. Po „Rozłącz” i po usunięciu kalendarza `ShownReminders` w `settings.json` jest puste.
-- [ ] SEC-06/SEC-13: przy spowolnionej sieci (np. ograniczenie w Clumsy albo NetLimiter) kliknij „Rozłącz” (Google i Microsoft) w trakcie odświeżania: po minucie w `settings.json` nie ma tokenu, a w `%LOCALAPPDATA%\CalendarFlyout\cache` nie ma plików `g_*.bin` ani `m_*.bin`. Zmiana identyfikatora aplikacji Microsoft usuwa pliki `m_*.bin` starego konta; wyłączenie kalendarza usuwa jego plik.
+- [ ] SEC-06/SEC-13: przy spowolnionej sieci (np. ograniczenie w Clumsy albo NetLimiter) kliknij „Rozłącz” (Google i Microsoft) w trakcie odświeżania: po minucie w `secrets.json` nie ma tokenu, a w `%LOCALAPPDATA%\CalendarFlyout\cache` nie ma plików `g_*.bin` ani `m_*.bin`. Zmiana identyfikatora aplikacji Microsoft usuwa pliki `m_*.bin` starego konta; wyłączenie kalendarza usuwa jego plik.
+- [ ] SEC-10: ustawienia z wersji 1.3.0 (z połączonym Google, Microsoft i adresem iCal): po pierwszym starcie `%APPDATA%\CalendarFlyout\settings.json` nie zawiera kluczy `Protected` (`Select-String Protected`), `%LOCALAPPDATA%\CalendarFlyout\secrets.json` je zawiera, w Roaming nie ma `settings.json.bak`, a konta i kalendarze działają bez ponownego logowania.
 - [ ] SEC-12: (a) zastąp `%APPDATA%\CalendarFlyout\settings.json` losowymi bajtami i usuń `settings.json.bak`, uruchom program: pojawia się dymek „Nie udało się wczytać ustawień”, `settings.json` nie jest nadpisany, powstaje `settings.json.broken-<data>`. (b) Uszkodź `settings.json`, zostaw poprawny `settings.json.bak`: ustawienia wczytują się z kopii, dymek o kopii zapasowej. (c) Po „Rozłącz” (Google i Microsoft) i po usunięciu kalendarza iCal w `%APPDATA%\CalendarFlyout` nie ma plików `.broken*`, `.bak` ani `.tmp`.
