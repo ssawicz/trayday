@@ -34,6 +34,7 @@ Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wyd
 - Przy łączeniu Google program wymaga dokładnie zakresu `calendar.events`; zgoda tylko na odczyt wydarzeń (`calendar.events.readonly`) kończy się komunikatem o braku dostępu (SEC-32). Podpowiedź w kroku 2 mówi, żeby ostrzeżenie Google o niezweryfikowanej aplikacji pomijać tylko wtedy, gdy na ekranie widać nazwę własnego projektu Google Cloud (SEC-33).
 - Po „Rozłącz” dla konta Microsoft program proponuje otwarcie strony, na której odbiera się aplikacji dostęp: account.live.com dla kont prywatnych, myapps.microsoft.com dla służbowych i szkolnych (SEC-31). Typ konta jest zapamiętywany przy logowaniu; dla kont połączonych przed tą wersją program pokazuje oba adresy. Odszyfrowane tokeny nie zostają w pośrednich buforach programu.
 - Kolory kalendarzy są przyjmowane tylko w postaci `#RRGGBB`, także przy odczycie `settings.json` (SEC-36). Inna wartość (np. pełna składnia kolorów WPF z adresem profilu ICC) daje kolor domyślny.
+- Podatności bezpieczeństwa zgłasza się prywatnie przez formularz „Report a vulnerability” na karcie Security repozytorium, według nowego pliku `SECURITY.md` (SEC-40). README opisuje politykę podpisywania kodu: projekt złożył wniosek o certyfikat SignPath Foundation, a podpisywane będą tylko pliki z workflow wydania (SEC-27).
 
 ## 1.3.0 - 2026-12-04
 

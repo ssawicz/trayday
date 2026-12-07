@@ -33,7 +33,7 @@ Bieżące wydanie i lista zmian są w [CHANGELOG.md](CHANGELOG.md). Program pows
 
 Testy automatyczne w CI obejmują parser iCal, OAuth i klientów Google API oraz Microsoft Graph, a także sprawdzanie wersji. Połączenie z prawdziwym kontem Microsoft nie było jeszcze sprawdzane. Instalacja i odinstalowanie były sprawdzone w trybie cichym.
 Nikt jeszcze nie potwierdził na innym komputerze kalendarzy z Outlooka i innych źródeł niż Google, paska zadań u góry lub z boku, monitorów z różną skalą, Windows 10 ani powiadomienia o nowej wersji.
-Lista rzeczy do sprawdzenia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TESTY-RECZNE.md). Błędy i pomysły zgłaszaj w [Issues](../../issues).
+Lista rzeczy do sprawdzenia ręcznie przed wydaniem jest w [TESTY-RECZNE.md](TESTY-RECZNE.md). Błędy i pomysły zgłaszaj w [Issues](../../issues). Podatności bezpieczeństwa zgłaszaj prywatnie, według [SECURITY.md](SECURITY.md), nie w Issues.
 
 ## 1. Instalacja
 
@@ -55,6 +55,20 @@ gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday `
   --source-ref refs/heads/main `
   --deny-self-hosted-runners
 ```
+
+### Podpis cyfrowy (Code signing policy)
+
+TrayDay ubiega się o darmowy podpis kodu w programie SignPath Foundation (wniosek złożony w grudniu 2026). Wydania do 1.3.0 włącznie nie są podpisane. Po przyznaniu certyfikatu instalator, program i deinstalator będą podpisywane w workflow wydania, a notatki wydania podadzą, od której wersji.
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- Podpisywane są tylko pliki zbudowane przez workflow wydania (`release.yml`) z gałęzi `main` tego repozytorium. Pliki zbudowane lokalnie (`build.cmd`, `installer.cmd`) nie są podpisywane.
+- Autor i recenzent kodu (committers and reviewers): [@ssawicz](https://github.com/ssawicz).
+- Zatwierdzający podpis każdego wydania (approvers): [@ssawicz](https://github.com/ssawicz).
+- Konta GitHub i SignPath są chronione uwierzytelnianiem dwuskładnikowym.
+- Prywatność: program łączy się tylko z adresami kalendarzy dodanymi przez użytkownika, z Google API i Microsoft Graph po połączeniu kont oraz raz na dobę z `api.github.com`, żeby sprawdzić nową wersję (do wyłączenia w Ustawieniach). Szczegóły w punkcie 4 i w [polityce prywatności](https://ssawicz.github.io/trayday/privacy.html).
+
+> English: This program will not transfer any information to other networked systems unless specifically requested by the user, except for the daily update check against `api.github.com`, which can be turned off in Settings. See the [privacy policy](https://ssawicz.github.io/trayday/privacy.html).
 
 ### Aktualizacje
 
