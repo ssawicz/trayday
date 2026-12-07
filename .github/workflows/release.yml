@@ -68,6 +68,8 @@ jobs:
     # Tag i wydanie powstają tylko przy ręcznym uruchomieniu z gałęzi main.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
+    # Environment „release” (ustawienia repo): tylko gałąź main i akceptacja właściciela przed publikacją (SEC-39).
+    environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: write

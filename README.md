@@ -204,9 +204,9 @@ Numer wersji jest w jednym miejscu, w `<Version>` w `src/CalendarFlyout/Calendar
 
 ### Wydanie
 
-1. Podnieś `<Version>` w `.csproj`, dopisz na górze [CHANGELOG.md](CHANGELOG.md) sekcję `## <wersja> - <data>` i wypchnij zmiany na `main`.
+1. Podnieś `<Version>` w `.csproj`, dopisz na górze [CHANGELOG.md](CHANGELOG.md) sekcję `## <wersja> - <data>` i scal to do `main` przez pull request (gałąź `main` przyjmuje zmiany tylko przez PR z zielonym `ci`).
 2. Poczekaj, aż przejdzie workflow `ci`.
-3. Na GitHubie otwórz Actions, wybierz workflow `wydanie` i kliknij „Run workflow” na gałęzi `main`. Workflow zbuduje instalator na czystej maszynie i utworzy tag `v<wersja>` oraz wydanie z opisem z CHANGELOG, plikiem `SHA256SUMS` i atestacją pochodzenia.
+3. Na GitHubie otwórz Actions, wybierz workflow `wydanie` i kliknij „Run workflow” na gałęzi `main`. Workflow zbuduje instalator na czystej maszynie, a zadanie `release` czeka na akceptację w environment `release` („Review deployments”, potem „Approve and deploy”). Po akceptacji utworzy tag `v<wersja>` oraz wydanie z opisem z CHANGELOG, plikiem `SHA256SUMS` i atestacją pochodzenia. Tagów `v*` nie da się później usunąć ani przesunąć.
 4. Przed wydaniem przejdź [TESTY-RECZNE.md](TESTY-RECZNE.md) na instalatorze z artefaktów przebiegu workflow.
 
 ### Praca nad kodem
