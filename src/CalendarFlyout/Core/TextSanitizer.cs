@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Text;
 
 namespace CalendarFlyout.Core
@@ -14,23 +15,27 @@ namespace CalendarFlyout.Core
         {
             if (s == null) return null;
             var sb = new StringBuilder(Math.Min(s.Length, 4096));
-            foreach (var ch in s)
+            foreach (var r in s.EnumerateRunes())
             {
-                if (ch == '\r') continue;
-                if (ch is '\n' or '\t') { sb.Append(singleLine ? ' ' : ch); continue; }
-                if (char.IsControl(ch)) continue;
-                if (IsInvisibleFormat(ch)) continue;
-                sb.Append(ch);
+                int v = r.Value;
+                if (v == '\r') continue;
+                if (v is '\n' or '\t') { sb.Append(singleLine ? ' ' : (char)v); continue; }
+                var cat = Rune.GetUnicodeCategory(r);
+                // U+2028 i U+2029: WPF łamie na nich wiersz tak samo jak na \n
+                if (cat is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator) { sb.Append(singleLine ? ' ' : '\n'); continue; }
+                if (cat == UnicodeCategory.Control) continue;
+                if (cat == UnicodeCategory.Format && !KeptFormat(v)) continue;
+                sb.Append(r.ToString());
             }
-            var r = sb.ToString().Trim();
-            return Truncate(r, max);
+            var result = sb.ToString().Trim();
+            return Truncate(result, max);
         }
 
-        /// <summary>Znaki bidi (U+202A–U+202E, U+2066–U+2069, U+200E/F, U+061C) i niewidoczne (U+200B, U+FEFF). ZWJ (U+200D) zostaje dla emoji.</summary>
-        private static bool IsInvisibleFormat(char ch) =>
-            ch is >= '‪' and <= '‮'
-            or >= '⁦' and <= '⁩'
-            or '​' or '‎' or '‏' or '؜' or '﻿';
+        /// <summary>
+        /// Ze znaków formatujących (kategoria Cf: bidi, U+200B, U+FEFF, U+00AD, znaczniki U+E00xx i inne) zostają
+        /// tylko ZWJ (U+200D, emoji złożone) i ZWNJ (U+200C, pisma, które go wymagają).
+        /// </summary>
+        private static bool KeptFormat(int v) => v is 0x200D or 0x200C;
 
         /// <summary>Przycina do <paramref name="max"/> znaków (z „…”), nie rozcinając pary surogatów.</summary>
         public static string Truncate(string s, int max)

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web;
@@ -23,6 +24,8 @@ namespace CalendarFlyout.Core
 
         /// <summary>Rozwiązywanie nazw dla sprawdzenia przekierowań (podmieniane w testach).</summary>
         internal static Func<string, CancellationToken, Task<IPAddress[]>> ResolveHost = (h, ct) => Dns.GetHostAddressesAsync(h, ct);
+        /// <summary>Żądanie, którego połączenie wolno otworzyć tylko z adresem publicznym (zob. <see cref="ConnectAsync"/>).</summary>
+        public static readonly HttpRequestOptionsKey<bool> PublicOnlyKey = new("TrayDay.PublicOnly");
         /// <summary>Twardy limit całego pobrania (HttpClient.Timeout przy ResponseHeadersRead obejmuje tylko nagłówki).</summary>
         internal static readonly TimeSpan DefaultTotalTimeout = TimeSpan.FromSeconds(60);
         private readonly TimeSpan _totalTimeout;
@@ -149,10 +152,13 @@ namespace CalendarFlyout.Core
         private async Task<string> DownloadAsync(string url, CancellationToken ct)
         {
             var current = new Uri(url);
-            bool startPublic = !await IsPrivateHostAsync(current, ct).ConfigureAwait(false);
+            // Tylko adres, który na pewno jest lokalny, zdejmuje blokadę. Nieudane albo mieszane rozwiązanie
+            // nazwy liczy się jako start publiczny, inaczej serwer z jednym rekordem prywatnym wyłączałby kontrolę.
+            bool startPublic = !await IsUserPrivateStartAsync(current, ct).ConfigureAwait(false);
             for (int hop = 0; hop <= MaxRedirects; hop++)
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, current);
+                req.Options.Set(PublicOnlyKey, startPublic);
                 using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 if ((int)resp.StatusCode is >= 300 and < 400 && resp.Headers.Location is Uri loc)
                 {
@@ -212,21 +218,77 @@ namespace CalendarFlyout.Core
             return addrs.Length == 0 || addrs.Any(IsPrivateAddress);
         }
 
+        /// <summary>
+        /// Adres startowy, który użytkownik na pewno wpisał jako lokalny: localhost, literał IP z sieci prywatnej
+        /// albo nazwa, której wszystkie adresy są prywatne. Nieudane, puste albo mieszane rozwiązanie = nie.
+        /// </summary>
+        internal static async Task<bool> IsUserPrivateStartAsync(Uri uri, CancellationToken ct)
+        {
+            if (uri.IsLoopback) return true;
+            if (IPAddress.TryParse(uri.DnsSafeHost, out var literal)) return IsPrivateAddress(literal);
+            IPAddress[] addrs;
+            try { addrs = await ResolveHost(uri.DnsSafeHost, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { return false; }
+            return addrs.Length > 0 && addrs.All(IsPrivateAddress);
+        }
+
+        /// <summary>
+        /// ConnectCallback klienta ICS. Przy żądaniu z <see cref="PublicOnlyKey"/> łączy się tylko z adresami publicznymi
+        /// z tego samego rozwiązania nazwy, które sprawdza, więc DNS rebinding (publiczny przy sprawdzeniu przekierowania,
+        /// prywatny przy łączeniu) nie dociera do sieci lokalnej. Połączenie przez serwer proxy nie jest ograniczane:
+        /// nazwę celu rozwiązuje wtedy proxy.
+        /// </summary>
+        public static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext ctx, CancellationToken ct)
+        {
+            var ep = ctx.DnsEndPoint;
+            var req = ctx.InitialRequestMessage;
+            bool publicOnly = req.Options.TryGetValue(PublicOnlyKey, out var p) && p
+                && string.Equals(ep.Host, req.RequestUri?.IdnHost, StringComparison.OrdinalIgnoreCase);
+            IPAddress[] addrs = IPAddress.TryParse(ep.Host, out var literal)
+                ? new[] { literal }
+                : await ResolveHost(ep.Host, ct).ConfigureAwait(false);
+            if (publicOnly) addrs = addrs.Where(a => !IsPrivateAddress(a)).ToArray();
+            if (addrs.Length == 0) throw new SourceException(publicOnly ? "połączenie z adresem lokalnym zablokowane" : "brak adresu serwera");
+
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(addrs, ep.Port, ct).ConfigureAwait(false);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
         internal static bool IsPrivateAddress(IPAddress a)
         {
             if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
             if (IPAddress.IsLoopback(a)) return true;
-            if (a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+            if (a.AddressFamily == AddressFamily.InterNetworkV6)
             {
-                if (a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || a.Equals(IPAddress.IPv6Any)) return true;
+                if (a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || a.IsIPv6Multicast || a.Equals(IPAddress.IPv6Any)) return true;
                 var b6 = a.GetAddressBytes();
-                return (b6[0] & 0xFE) == 0xFC; // ULA fc00::/7
+                if ((b6[0] & 0xFE) == 0xFC) return true; // ULA fc00::/7
+                // Adresy z osadzonym IPv4 ocenia się po tym IPv4: NAT64 64:ff9b::/96, 6to4 2002::/16, zgodny z IPv4 ::/96
+                if (b6[0] == 0x00 && b6[1] == 0x64 && b6[2] == 0xFF && b6[3] == 0x9B && b6.AsSpan(4, 8).IndexOfAnyExcept((byte)0) < 0)
+                    return IsPrivateAddress(new IPAddress(b6.AsSpan(12, 4)));
+                if (b6[0] == 0x20 && b6[1] == 0x02)
+                    return IsPrivateAddress(new IPAddress(b6.AsSpan(2, 4)));
+                if (b6.AsSpan(0, 12).IndexOfAnyExcept((byte)0) < 0)
+                    return IsPrivateAddress(new IPAddress(b6.AsSpan(12, 4)));
+                return false;
             }
             var b = a.GetAddressBytes();
             return b[0] == 10 || b[0] == 127 || b[0] == 0
+                || b[0] >= 224 // multicast i zarezerwowane, z 255.255.255.255
                 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
                 || (b[0] == 192 && b[1] == 168)
                 || (b[0] == 169 && b[1] == 254)
+                || (b[0] == 198 && (b[1] == 18 || b[1] == 19)) // 198.18/15
                 || (b[0] == 100 && b[1] >= 64 && b[1] <= 127); // CGNAT 100.64/10
         }
 
@@ -234,6 +296,7 @@ namespace CalendarFlyout.Core
         private static string Describe(Exception ex) => ex switch
         {
             SourceException s => s.Message,
+            HttpRequestException { InnerException: SourceException s } => s.Message,
             ArgumentException => "nieprawidłowy adres",
             OperationCanceledException => "przekroczono czas",
             HttpRequestException => "brak połączenia",

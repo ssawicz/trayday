@@ -181,12 +181,14 @@ namespace CalendarFlyout
         /// <summary>
         /// Klient dla subskrypcji iCal. Przekierowania obsługuje IcsCalendarSource ręcznie (bez przejścia
         /// z adresu publicznego na lokalny), a ciasteczka od obcych serwerów nie są zapamiętywane.
+        /// ConnectCallback łączy się tylko z adresem, który sam sprawdził (bez DNS rebinding).
         /// </summary>
         private static HttpClient CreateIcsHttpClient()
         {
             var http = new HttpClient(new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
+                ConnectCallback = IcsCalendarSource.ConnectAsync,
                 UseCookies = false,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(10),
                 ConnectTimeout = TimeSpan.FromSeconds(15),

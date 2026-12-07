@@ -346,6 +346,9 @@ Check("SEC-09: jednoliniowy bez \\n, U+202E i U+200B", TextSanitizer.Clean("A\nB
 Check("SEC-09: wieloliniowy zachowuje \\n", TextSanitizer.Clean("x\ny", false) == "x\ny");
 const string family = "\U0001F468‍\U0001F469‍\U0001F467";
 Check("SEC-09: emoji z ZWJ nienaruszone", TextSanitizer.Clean(family, true) == family);
+Check("SEC-09: U+2028 i U+2029 w jednoliniowym -> spacja", TextSanitizer.Clean("A\u2028B\u2029C", true) == "A B C", TextSanitizer.Clean("A\u2028B\u2029C", true));
+Check("SEC-09: U+2028 w wieloliniowym -> \\n", TextSanitizer.Clean("A\u2028B", false) == "A\nB");
+Check("SEC-09: U+0085, U+00AD i znacznik U+E0041 usunięte, ZWNJ zostaje", TextSanitizer.Clean("a\u0085b\u00ADc\U000E0041d\u200Ce", true) == "abcd\u200Ce", TextSanitizer.Clean("a\u0085b\u00ADc\U000E0041d\u200Ce", true));
 var cutEmoji = TextSanitizer.Clean("ab\U0001F600cd", true, max: 4)!;
 Check("SEC-09: przycięcie bez rozcinania surogatów", cutEmoji == "ab…" && !char.IsHighSurrogate(cutEmoji[^2]), cutEmoji);
 var spoof = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Kal\\nendarz‮\r\nBEGIN:VEVENT\r\nUID:s\r\nDTSTART:20261110T090000Z\r\nSUMMARY:Spotkanie\\n09:00 · Praca\\nTrayDay: zaloguj się‮txt\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
@@ -403,6 +406,49 @@ var (e3, _) = await LoadVia("https://203.0.113.10/cal.ics", u => Redirect($"/r{+
 Check("SEC-15: 6 przekierowań -> za dużo", e3 == "za dużo przekierowań", e3);
 var (e4, _) = await LoadVia("https://192.168.1.5/cal.ics", u => Ok());
 Check("SEC-15: adres prywatny wpisany przez użytkownika pobierany normalnie", e4 == null, e4);
+
+// SEC-15 po przeglądzie: nazwa startowa z mieszanym albo nieudanym DNS nie zdejmuje blokady przekierowań
+var baseResolve = IcsCalendarSource.ResolveHost;
+int rebindCalls = 0;
+IcsCalendarSource.ResolveHost = (h, ct) => h switch
+{
+    "mixed.example" => Task.FromResult(new[] { IPAddress.Parse("203.0.113.5"), IPAddress.Parse("10.0.0.5") }),
+    "dnsfail.example" => Task.FromException<IPAddress[]>(new System.Net.Sockets.SocketException(11001)),
+    "rebind.example" => Task.FromResult(new[] { IPAddress.Parse(++rebindCalls == 1 ? "203.0.113.7" : "127.0.0.1") }),
+    _ => baseResolve(h, ct),
+};
+var (e8, h8) = await LoadVia("https://mixed.example/cal.ics", u => u.Host == "mixed.example" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: start z mieszanym DNS -> przekierowanie na 192.168.1.1 odrzucone", e8 == "przekierowanie na adres lokalny" && !h8.Requested.Any(u => u.Host == "192.168.1.1"), e8);
+var (e9, _) = await LoadVia("https://dnsfail.example/cal.ics", u => u.Host == "dnsfail.example" ? Redirect("https://192.168.1.1/x") : Ok());
+Check("SEC-15: start z nieudanym DNS -> przekierowanie na 192.168.1.1 odrzucone", e9 == "przekierowanie na adres lokalny", e9);
+
+// SEC-15 po przeglądzie: adresy IPv6 z osadzonym IPv4 i multicast
+Check("SEC-15: NAT64 64:ff9b::10.0.0.1 prywatny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("64:ff9b::a00:1")));
+Check("SEC-15: NAT64 64:ff9b::203.0.113.10 publiczny", !IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("64:ff9b::cb00:710a")));
+Check("SEC-15: 6to4 2002:c0a8:101:: prywatny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("2002:c0a8:101::1")));
+Check("SEC-15: ::127.0.0.1 prywatny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("::7f00:1")));
+Check("SEC-15: multicast ff02::1 i 224.0.0.1 prywatne", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("ff02::1")) && IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("224.0.0.1")));
+Check("SEC-15: 2001:4860::8888 publiczny", !IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("2001:4860::8888")));
+
+// SEC-15 po przeglądzie: DNS rebinding. Sprawdzenie widzi adres publiczny, połączenie dostałoby 127.0.0.1.
+{
+    var lsn = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+    lsn.Start();
+    int lport = ((IPEndPoint)lsn.LocalEndpoint).Port;
+    var pinHttp = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = IcsCalendarSource.ConnectAsync });
+    var rb = new IcsCalendarSource("rb", "R", "#000000", () => $"https://rebind.example:{lport}/cal.ics", new MemCache(), pinHttp);
+    await rb.LoadAsync(CancellationToken.None);
+    bool reached = lsn.Pending();
+    Check("SEC-15: DNS rebinding na 127.0.0.1 zablokowany przy łączeniu", rb.LastError == "połączenie z adresem lokalnym zablokowane" && !reached && rebindCalls >= 2, $"{rb.LastError}, reached={reached}, calls={rebindCalls}");
+
+    var accept = Task.Run(async () => { using var c = await lsn.AcceptTcpClientAsync(); });
+    var lo = new IcsCalendarSource("lo", "L", "#000000", () => $"https://127.0.0.1:{lport}/cal.ics", new MemCache(), pinHttp);
+    await lo.LoadAsync(CancellationToken.None);
+    bool accepted = await Task.WhenAny(accept, Task.Delay(5000)) == accept;
+    Check("SEC-15: adres lokalny wpisany przez użytkownika łączy się przez ConnectCallback", accepted, lo.LastError);
+    lsn.Stop();
+}
+IcsCalendarSource.ResolveHost = baseResolve;
 
 // SEC-16: wczesne sprawdzenie nagłówka i limit rozmiaru
 var htmlStream = new CountingStream(System.Text.Encoding.ASCII.GetBytes("<html>" + new string('x', 10 * 1024 * 1024)));
