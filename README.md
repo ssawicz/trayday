@@ -121,7 +121,7 @@ Po połączeniu konta Microsoft (Outlook.com, Microsoft 365, konto służbowe al
 
 Konto służbowe lub szkolne może wymagać zgody administratora na aplikację. Program pokaże wtedy komunikat o zgodzie administratora. Zostają dwie drogi: poprosić administratora o zgodę albo opublikować kalendarz w Outlooku i dodać go jako adres iCal (Ustawienia Outlooka, Kalendarz, Kalendarze udostępnione, „Opublikuj kalendarz”, link ICS).
 
-„Rozłącz” usuwa token i pobrane wydarzenia z komputera. Microsoft nie pozwala aplikacjom desktopowym unieważnić tokenu, więc dostęp odbierzesz całkiem na stronie konta: dla konta prywatnego na account.microsoft.com, w sekcji prywatności i aplikacji z dostępem, a dla konta służbowego lub szkolnego na myapps.microsoft.com.
+„Rozłącz” usuwa token i pobrane wydarzenia z komputera, a potem proponuje otwarcie strony konta Microsoft właściwej dla typu konta. Microsoft nie pozwala aplikacjom desktopowym unieważnić tokenu, więc dostęp odbierzesz całkiem na stronie konta: dla konta prywatnego na account.microsoft.com, w sekcji prywatności i aplikacji z dostępem, a dla konta służbowego lub szkolnego na myapps.microsoft.com.
 
 ### Rejestracja aplikacji w Microsoft Entra (raz, około 5 minut)
 
@@ -146,7 +146,7 @@ Jeśli komputer był wyłączony, zaległe przypomnienie pokaże się w najbliż
 ## 4. Bezpieczeństwo i prywatność
 
 - Program nie ma własnego serwera i nie zbiera danych. Łączy się z adresami kalendarzy, które dodasz, z Google API i Microsoft Graph, jeśli połączysz konta, oraz raz na dobę z `api.github.com`, żeby pobrać listę wydań TrayDay. To ostatnie zapytanie zawiera tylko nazwę i numer wersji programu w nagłówku User-Agent (GitHub API wymaga tego nagłówka) i można je wyłączyć w Ustawieniach na stronie „Ogólne” („Informuj o nowych wersjach”).
-- Tajny adres iCal daje odczyt kalendarza każdemu, kto go zna, więc traktuj go jak hasło. Program zapisuje adresy tylko zaszyfrowane DPAPI (kluczem konta Windows) w `%LOCALAPPDATA%\CalendarFlyout\secrets.json`, nie pokazuje ich w oknie i nie zapisuje w logach. Tam leżą też tokeny kont i dane klienta OAuth Google. Plik jest tylko na tym komputerze: przy profilu mobilnym nie wędruje na serwer profili, więc na innym komputerze trzeba połączyć konta od nowa.
+- Tajny adres iCal daje odczyt kalendarza każdemu, kto go zna, więc traktuj go jak hasło. Program zapisuje adresy tylko zaszyfrowane DPAPI (kluczem konta Windows) w `%LOCALAPPDATA%\CalendarFlyout\secrets.json`, nie pokazuje ich w oknie i nie zapisuje w logach. Tam leżą też tokeny kont i dane klienta OAuth Google. Plik jest tylko na tym komputerze: przy profilu mobilnym nie wędruje na serwer profili, więc na innym komputerze trzeba połączyć konta od nowa. Szyfrowanie DPAPI chroni te dane przed innymi kontami Windows i przed skopiowaniem na inny komputer, ale nie przed złośliwym programem uruchomionym na Twoim koncie.
 - Pobrane pliki .ics leżą w zaszyfrowanej pamięci podręcznej w `%LOCALAPPDATA%\CalendarFlyout\cache`, dzięki czemu program pokazuje wydarzenia także bez sieci. Nazwy plików są skrótami, bez identyfikatorów kalendarzy.
 - Jawnie (bez szyfrowania) w `%APPDATA%\CalendarFlyout\settings.json` leżą: nazwa albo adres e-mail połączonych kont, nazwy i identyfikatory wybranych kalendarzy (identyfikator kalendarza Google bywa adresem e-mail osoby, która go udostępniła), kolory i ustawienia. Znaczniki pokazanych przypomnień są skrótami bez tytułów; „Rozłącz” i usunięcie kalendarza je czyszczą.
 - Jeśli adres wyciekł, kliknij w Google „Resetuj” przy tajnym adresie i wklej nowy w programie.

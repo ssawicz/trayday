@@ -38,6 +38,8 @@ namespace CalendarFlyout.Win
         public bool HasBuiltInClientId => MicrosoftAuth.IsValidClientId(MicrosoftAuth.DefaultClientId);
         public bool IsConnected => MicrosoftAuth.IsValidClientId(ClientId) && !string.IsNullOrEmpty(_settings.Microsoft?.ProtectedRefreshToken);
         public string? AccountName => _settings.Microsoft?.AccountName;
+        /// <summary>Typ konta do wyboru strony odbierania zgody (SEC-31).</summary>
+        public bool? IsPersonal => _settings.Microsoft?.IsPersonal;
         public IReadOnlyList<GoogleCalendarSelection> Calendars => _settings.Microsoft?.Calendars ?? new List<GoogleCalendarSelection>();
 
         /// <summary>Zapamiętuje własny identyfikator aplikacji (pusty = wbudowany). Zmiana wymaga ponownego logowania.</summary>
@@ -63,6 +65,7 @@ namespace CalendarFlyout.Win
             if (_cache is DpapiFileCache files) files.DeleteSource('m'); // także pliki kalendarzy spoza bieżącej listy
             acc.ProtectedRefreshToken = "";
             acc.AccountName = null;
+            acc.IsPersonal = null;
             acc.Calendars.Clear();
             _client = null;
         }
@@ -111,6 +114,7 @@ namespace CalendarFlyout.Win
             {
                 acc.ProtectedRefreshToken = Dpapi.ProtectString(signIn.RefreshToken);
                 acc.AccountName = signIn.AccountName;
+                acc.IsPersonal = signIn.IsPersonal;
                 _client = null;
             });
             _store.Save(_settings);

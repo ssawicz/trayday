@@ -16,7 +16,8 @@ namespace CalendarFlyout.Core
     }
 
     /// <summary>Wynik logowania: refresh token i nazwa konta do pokazania w ustawieniach.</summary>
-    public sealed record MicrosoftSignIn(string RefreshToken, string? AccountName);
+    /// <param name="IsPersonal">Konto prywatne (true), służbowe/szkolne (false), nieznane (null); z tid w id_tokenie.</param>
+    public sealed record MicrosoftSignIn(string RefreshToken, string? AccountName, bool? IsPersonal = null);
 
     /// <summary>
     /// OAuth 2.0 z platformą tożsamości Microsoft (konta prywatne i służbowe/szkolne) dla aplikacji desktopowej:
@@ -156,8 +157,49 @@ namespace CalendarFlyout.Core
             var refresh = doc.RootElement.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
             if (string.IsNullOrEmpty(refresh))
                 throw new MicrosoftAuthException("Microsoft nie zwrócił tokenu odświeżania. Połącz konto ponownie.");
-            var name = doc.RootElement.TryGetProperty("id_token", out var idt) ? AccountNameFromIdToken(idt.GetString()) : null;
-            return new MicrosoftSignIn(refresh, name);
+            var idToken = doc.RootElement.TryGetProperty("id_token", out var idt) && idt.ValueKind == JsonValueKind.String ? idt.GetString() : null;
+            return new MicrosoftSignIn(refresh, AccountNameFromIdToken(idToken), IsPersonalFromIdToken(idToken));
+        }
+
+        /// <summary>Dzierżawa (tid) kont prywatnych Microsoft (outlook.com, hotmail.com, live.com).</summary>
+        internal const string PersonalTenantId = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
+        /// <summary>Strony, na których użytkownik odbiera aplikacji dostęp. Stała lista, bez adresów z odpowiedzi serwera (SEC-31).</summary>
+        public const string PersonalConsentUrl = "https://account.live.com/consent/Manage";
+        public const string WorkConsentUrl = "https://myapps.microsoft.com";
+
+        /// <summary>Strona odbierania zgody dla typu konta albo null, gdy typ nieznany.</summary>
+        public static string? ConsentPageUrl(bool? isPersonal) => isPersonal switch
+        {
+            true => PersonalConsentUrl,
+            false => WorkConsentUrl,
+            null => null,
+        };
+
+        /// <summary>Typ konta z id_tokenu: tid kont prywatnych -> true, inny tid -> false, brak -> null.</summary>
+        internal static bool? IsPersonalFromIdToken(string? idToken)
+        {
+            using var doc = IdTokenPayload(idToken);
+            if (doc == null) return null;
+            if (!doc.RootElement.TryGetProperty("tid", out var tid) || tid.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(tid.GetString())) return null;
+            return string.Equals(tid.GetString(), PersonalTenantId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static JsonDocument? IdTokenPayload(string? idToken)
+        {
+            var parts = idToken?.Split('.');
+            if (parts is not { Length: 3 }) return null;
+            try
+            {
+                var payload = parts[1].Replace('-', '+').Replace('_', '/');
+                payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+                var doc = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
+                if (doc.RootElement.ValueKind == JsonValueKind.Object) return doc;
+                doc.Dispose();
+            }
+            catch (FormatException) { }
+            catch (JsonException) { }
+            return null;
         }
 
         /// <summary>
@@ -166,19 +208,11 @@ namespace CalendarFlyout.Core
         /// </summary>
         internal static string? AccountNameFromIdToken(string? idToken)
         {
-            var parts = idToken?.Split('.');
-            if (parts is not { Length: 3 }) return null;
-            try
-            {
-                var payload = parts[1].Replace('-', '+').Replace('_', '/');
-                payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
-                using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
-                foreach (var claim in new[] { "preferred_username", "email", "name" })
-                    if (doc.RootElement.TryGetProperty(claim, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s)
-                        return s.Length > 120 ? s[..120] : s;
-            }
-            catch (FormatException) { }
-            catch (JsonException) { }
+            using var doc = IdTokenPayload(idToken);
+            if (doc == null) return null;
+            foreach (var claim in new[] { "preferred_username", "email", "name" })
+                if (doc.RootElement.TryGetProperty(claim, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s)
+                    return s.Length > 120 ? s[..120] : s;
             return null;
         }
 

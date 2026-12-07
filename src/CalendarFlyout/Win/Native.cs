@@ -37,7 +37,9 @@ namespace CalendarFlyout.Win
 
     /// <summary>
     /// DPAPI (CryptProtectData) przez P/Invoke – szyfrowanie kluczem konta Windows bieżącego użytkownika.
-    /// Inny użytkownik ani inny komputer nie odczyta zaszyfrowanych danych.
+    /// Inny użytkownik ani inny komputer nie odczyta zaszyfrowanych danych. To nie chroni przed złośliwym
+    /// programem działającym na tym samym koncie: odszyfruje dane tak samo jak TrayDay (entropia jest stała
+    /// i jawna; jej zmiana nic by nie dała, SEC-31).
     /// </summary>
     internal static class Dpapi
     {
@@ -65,13 +67,25 @@ namespace CalendarFlyout.Win
         public static byte[] Protect(byte[] data) => Run(data, protect: true);
         public static byte[] Unprotect(byte[] data) => Run(data, protect: false);
 
-        public static string ProtectString(string s) => Convert.ToBase64String(Protect(Encoding.UTF8.GetBytes(s)));
+        // Pośrednie tablice z jawnym tekstem są zerowane (stringi .NET nie dają się wyczyścić) (SEC-31).
+        public static string ProtectString(string s)
+        {
+            var bytes = Encoding.UTF8.GetBytes(s);
+            try { return Convert.ToBase64String(Protect(bytes)); }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
+        }
 
         public static string? TryUnprotectString(string? b64)
         {
             if (string.IsNullOrEmpty(b64)) return null;
-            try { return Encoding.UTF8.GetString(Unprotect(Convert.FromBase64String(b64))); }
+            byte[]? plain = null;
+            try
+            {
+                plain = Unprotect(Convert.FromBase64String(b64));
+                return Encoding.UTF8.GetString(plain);
+            }
             catch { return null; }
+            finally { if (plain != null) CryptographicOperations.ZeroMemory(plain); }
         }
 
         private static byte[] Run(byte[] data, bool protect)

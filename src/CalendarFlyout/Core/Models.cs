@@ -111,6 +111,8 @@ namespace CalendarFlyout.Core
         [JsonIgnore] // sekret: tylko w %LOCALAPPDATA%\CalendarFlyout\secrets.json (SEC-10)
         public string ProtectedRefreshToken { get; set; } = "";
         public string? AccountName { get; set; }
+        /// <summary>Konto prywatne (true) albo służbowe/szkolne (false); null, gdy nieznane (połączone przed 1.4).</summary>
+        public bool? IsPersonal { get; set; }
         /// <summary>Wybór kalendarzy; ten sam kształt co dla Google (Id, Name, Color, Enabled, CanWrite).</summary>
         public List<GoogleCalendarSelection> Calendars { get; set; } = new();
     }

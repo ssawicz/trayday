@@ -145,6 +145,12 @@ var liveSpy = new SpyCache();
 await new MicrosoftCalendarSource("AAMk=/x", "Kalendarz", "#0078D4", api, liveSpy, stale.Snapshot()).LoadAsync(CancellationToken.None);
 Check("SEC-13: bieżące konto -> cache zapisany", liveSpy.Writes == 1 && liveSpy.Deletes == 0);
 
+// SEC-31: typ konta z tid w id_tokenie i strona odbierania zgody
+Check("SEC-31: tid kont prywatnych -> personal", MicrosoftAuth.IsPersonalFromIdToken(MsStub.IdToken("{\"tid\":\"9188040d-6c67-4c5b-b112-36a304b66dad\"}")) == true);
+Check("SEC-31: inny tid -> work", MicrosoftAuth.IsPersonalFromIdToken(MsStub.IdToken("{\"tid\":\"72f988bf-86f1-41af-91ab-2d7cd011db47\"}")) == false);
+Check("SEC-31: brak tid / zły token -> nieznany", MicrosoftAuth.IsPersonalFromIdToken(MsStub.IdToken("{\"name\":\"x\"}")) == null && MicrosoftAuth.IsPersonalFromIdToken("abc") == null);
+Check("SEC-31: strony zgody", MicrosoftAuth.ConsentPageUrl(true) == "https://account.live.com/consent/Manage" && MicrosoftAuth.ConsentPageUrl(false) == "https://myapps.microsoft.com" && MicrosoftAuth.ConsentPageUrl(null) == null);
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -182,7 +188,8 @@ class MsStub : HttpMessageHandler
     static HttpResponseMessage Json(string s, HttpStatusCode code = HttpStatusCode.OK) =>
         new(code) { Content = new StringContent(s, Encoding.UTF8, "application/json") };
 
-    static string IdToken(string json) =>
+    // gitleaks:allow - atrapa id_token z alg none (SEC-40)
+    internal static string IdToken(string json) =>
         "eyJhbGciOiJub25lIn0." + Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".sig";
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
