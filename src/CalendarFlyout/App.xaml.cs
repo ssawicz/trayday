@@ -98,8 +98,14 @@ namespace CalendarFlyout
             if (_settings.RemindersSince == null || droppedLegacy)
             {
                 _settings.RemindersSince = DateTime.Now;
-                try { _store.Save(_settings); } catch (Exception ex) { ErrorLog.Write(ex); }
+                try { _store.SaveIfLoaded(_settings); } catch (Exception ex) { ErrorLog.Write(ex); }
             }
+            if (_store.LoadFailed)
+                _tray.ShowBalloon("Nie udało się wczytać ustawień",
+                    "Plik ustawień jest uszkodzony i nie został nadpisany." + (_store.BrokenCopyPath != null ? " Kopia: " + _store.BrokenCopyPath : ""));
+            else if (_store.RestoredFromBackup)
+                _tray.ShowBalloon("Ustawienia wczytane z kopii zapasowej",
+                    "Plik ustawień był uszkodzony, więc program użył ostatniej kopii. Ostatnia zmiana mogła zostać utracona.");
 
             _hotkey = new HotkeyManager(_flyout);
             _hotkey.Pressed += () => _flyout.Toggle();
@@ -211,7 +217,7 @@ namespace CalendarFlyout
 
                 _settings.ShownReminders.AddRange(due.Select(d => d.Key));
                 PruneShownReminders(now);
-                _store.Save(_settings);
+                _store.SaveIfLoaded(_settings);
                 ShowReminders(due, now);
             }
             catch (Exception ex) { ErrorLog.Write(ex); }

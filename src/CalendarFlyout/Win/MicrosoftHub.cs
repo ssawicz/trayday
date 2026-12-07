@@ -71,7 +71,7 @@ namespace CalendarFlyout.Win
             try
             {
                 Account.ProtectedRefreshToken = Dpapi.ProtectString(refresh);
-                _store.Save(_settings);
+                _store.SaveIfLoaded(_settings);
             }
             catch (Exception ex) { ErrorLog.Write(ex); }
         }
@@ -135,6 +135,7 @@ namespace CalendarFlyout.Win
             acc.Calendars.Clear();
             _client = null;
             _store.Save(_settings);
+            _store.PurgeBackups();
         }
 
         private static void OpenAuthPage(string url)

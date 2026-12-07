@@ -190,6 +190,7 @@ namespace CalendarFlyout.UI
             _settings.Calendars.Remove(_editing);
             _cache.Delete(_editing.Id);
             _store.Save(_settings);
+            _store.PurgeBackups();
             RefreshList();
             if (_settings.Calendars.Count > 0) CalList.SelectedIndex = 0; else StartNew();
             await _onChanged();

@@ -161,33 +161,100 @@ namespace CalendarFlyout.Win
     internal sealed class SettingsStore
     {
         private static readonly JsonSerializerOptions Opts = new() { WriteIndented = true };
+        /// <summary>Większy plik ustawień jest traktowany jak uszkodzony (normalnie ma kilka KB).</summary>
+        private const long MaxFileBytes = 8 * 1024 * 1024;
         private string FilePath => Path.Combine(AppPaths.Roaming, "settings.json");
+        private string BackupPath => FilePath + ".bak";
+
+        /// <summary>
+        /// Odczyt pliku ustawień i kopii .bak się nie udał. Automatyczne zapisy są wtedy pomijane,
+        /// żeby puste ustawienia nie nadpisały pliku; dopiero zmiana zrobiona przez użytkownika go zastępuje.
+        /// </summary>
+        public bool LoadFailed { get; private set; }
+        /// <summary>Ustawienia wczytano z kopii .bak, bo settings.json był uszkodzony.</summary>
+        public bool RestoredFromBackup { get; private set; }
+        /// <summary>Kopia uszkodzonego pliku (settings.json.broken-data), gdy powstała.</summary>
+        public string? BrokenCopyPath { get; private set; }
 
         public AppSettings Load()
         {
+            if (!File.Exists(FilePath)) return new AppSettings();
+            if (TryRead(FilePath, out var s)) return s;
+
+            // uszkodzony plik: kopia bez nadpisywania poprzednich, potem próba kopii zapasowej
             try
             {
-                if (File.Exists(FilePath))
-                    return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Opts) ?? new AppSettings();
+                var broken = $"{FilePath}.broken-{DateTime.Now:yyyyMMddHHmmss}";
+                if (!File.Exists(broken)) File.Copy(FilePath, broken);
+                BrokenCopyPath = broken;
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
+
+            if (File.Exists(BackupPath) && TryRead(BackupPath, out var bak))
+            {
+                RestoredFromBackup = true;
+                return bak;
+            }
+            LoadFailed = true;
+            return new AppSettings();
+        }
+
+        private static bool TryRead(string path, out AppSettings settings)
+        {
+            settings = null!;
+            try
+            {
+                if (new FileInfo(path).Length > MaxFileBytes) throw new InvalidDataException("plik ustawień jest za duży");
+                settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Opts) ?? throw new InvalidDataException("pusty plik ustawień");
+                return true;
             }
             catch (Exception ex)
             {
                 ErrorLog.Write(ex);
-                try { File.Copy(FilePath, FilePath + ".broken", overwrite: true); } catch { }
+                return false;
             }
-            return new AppSettings();
         }
 
         // Zapis bywa wołany także z wątku w tle (nowy refresh token Microsoft), więc jeden zapis naraz.
         private static readonly object SaveLock = new();
 
-        public void Save(AppSettings s)
+        /// <summary>Zapis po zmianie zrobionej przez użytkownika: zastępuje też plik, którego nie dało się wczytać.</summary>
+        public void Save(AppSettings s) => Save(s, force: true);
+
+        /// <summary>Zapis automatyczny (przypomnienia, nowy token): pomijany, gdy odczyt ustawień się nie udał.</summary>
+        public void SaveIfLoaded(AppSettings s) => Save(s, force: false);
+
+        private void Save(AppSettings s, bool force)
         {
             lock (SaveLock)
             {
+                if (LoadFailed && !force) return;
                 var tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(s, Opts), Encoding.UTF8);
-                File.Move(tmp, FilePath, overwrite: true);
+                // trwały zapis: po zaniku zasilania settings.json jest stary albo nowy, nigdy pusty
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                {
+                    JsonSerializer.Serialize(fs, s, Opts);
+                    fs.Flush(flushToDisk: true);
+                }
+                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, BackupPath, ignoreMetadataErrors: true);
+                else File.Move(tmp, FilePath);
+                LoadFailed = false;
+            }
+        }
+
+        /// <summary>
+        /// Usuwa kopie ustawień (.bak, .tmp, .broken*), w których mogą zostać zaszyfrowane tokeny i adresy.
+        /// Wołane po „Rozłącz” i po usunięciu kalendarza, po udanym zapisie.
+        /// </summary>
+        public void PurgeBackups()
+        {
+            lock (SaveLock)
+            {
+                var dir = Path.GetDirectoryName(FilePath)!;
+                foreach (var pattern in new[] { "settings.json.bak", "settings.json.tmp", "settings.json.broken*" })
+                    foreach (var f in Directory.EnumerateFiles(dir, pattern))
+                        try { File.Delete(f); } catch (Exception ex) { ErrorLog.Write(ex); }
+                BrokenCopyPath = null;
             }
         }
     }

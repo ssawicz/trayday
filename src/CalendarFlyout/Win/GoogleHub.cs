@@ -133,6 +133,7 @@ namespace CalendarFlyout.Win
             acc.Calendars.Clear();
             _client = null;
             _store.Save(_settings);
+            _store.PurgeBackups();
         }
 
         private static void OpenAuthPage(string url)
