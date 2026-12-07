@@ -352,6 +352,16 @@ var spoof = IcsCalendar.Parse("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Kal\\nendarz‮\r
 var spoofEv = spoof.GetEvents(new DateTime(2026, 11, 10), new DateTime(2026, 11, 11)).Single();
 Check("SEC-09: tytuł z .ics bez nowych linii i U+202E", !spoofEv.Title.Contains('\n') && !spoofEv.Title.Contains('‮') && spoof.CalendarName == "Kal endarz", spoofEv.Title);
 
+// SEC-17: nieznane TZID nie rosną w statycznym ZoneCache
+var zonesBefore = IcsCalendar.ZoneCacheCount;
+var tzIcs = new System.Text.StringBuilder("BEGIN:VCALENDAR\r\n");
+for (int i = 0; i < 10_000; i++)
+    tzIcs.Append($"BEGIN:VEVENT\r\nUID:z{i}\r\nDTSTART;TZID=x{i}-{Guid.NewGuid():N}:20261110T090000\r\nSUMMARY:Z\r\nEND:VEVENT\r\n");
+tzIcs.Append("END:VCALENDAR\r\n");
+var tzCal = IcsCalendar.Parse(tzIcs.ToString());
+Check("SEC-17: 10 000 nieznanych TZID nie zwiększa ZoneCache", IcsCalendar.ZoneCacheCount <= zonesBefore && tzCal.Events.Count == 10_000, $"{zonesBefore} -> {IcsCalendar.ZoneCacheCount}");
+Check("SEC-17: znane strefy działają", IcsCalendar.ResolveZone("Europe/Warsaw") != null && IcsCalendar.ResolveZone("Central European Standard Time") != null && IcsCalendar.ResolveZone(new string('a', 200)) == null);
+
 // SEC-15: przekierowania ICS
 async Task<(string? err, RedirectHandler h)> LoadVia(string start, Func<Uri, HttpResponseMessage> respond)
 {

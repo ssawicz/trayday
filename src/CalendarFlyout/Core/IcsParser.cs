@@ -114,6 +114,8 @@ namespace CalendarFlyout.Core
         {
             var cal = new IcsCalendar();
             TimeZoneInfo? defaultZone = null;
+            // nieznane TZID pamiętane tylko na czas tego parsowania (nie rosną w statycznym cache)
+            var misses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var stack = new Stack<string>();
             IcsEvent? cur = null;
 
@@ -149,7 +151,7 @@ namespace CalendarFlyout.Core
                 if (top == "VCALENDAR")
                 {
                     if (name == "X-WR-CALNAME") cal.CalendarName = TextSanitizer.Clean(Cap(Unescape(value), MaxShortText), singleLine: true);
-                    else if (name == "X-WR-TIMEZONE") defaultZone = ResolveZone(value);
+                    else if (name == "X-WR-TIMEZONE") defaultZone = ResolveZone(value, misses);
                     continue;
                 }
                 if (top != "VEVENT" || cur == null) continue; // VALARM, VTIMEZONE itd.
@@ -165,17 +167,17 @@ namespace CalendarFlyout.Core
                         case "URL": cur.Url = Cap(value.Trim(), MaxUrlText); break;
                         case "STATUS": cur.Status = value.Trim().ToUpperInvariant(); break;
                         case "DTSTART":
-                            cur.Start = ParseTime(value, prm, defaultZone);
+                            cur.Start = ParseTime(value, prm, defaultZone, misses);
                             cur.HasStart = true;
                             break;
-                        case "DTEND": cur.End = ParseTime(value, prm, defaultZone); break;
+                        case "DTEND": cur.End = ParseTime(value, prm, defaultZone, misses); break;
                         case "DURATION": cur.Duration = ParseDuration(value); break;
                         case "RRULE": cur.RRule = value.Trim(); break;
                         case "EXDATE":
                             foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
                             {
                                 if (cur.ExDates.Count >= MaxDateList) break;
-                                cur.ExDates.Add(ParseTime(part, prm, defaultZone));
+                                cur.ExDates.Add(ParseTime(part, prm, defaultZone, misses));
                             }
                             break;
                         case "RDATE":
@@ -183,10 +185,10 @@ namespace CalendarFlyout.Core
                             foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
                             {
                                 if (cur.RDates.Count >= MaxDateList) break;
-                                cur.RDates.Add(ParseTime(part, prm, defaultZone));
+                                cur.RDates.Add(ParseTime(part, prm, defaultZone, misses));
                             }
                             break;
-                        case "RECURRENCE-ID": cur.RecurrenceId = ParseTime(value, prm, defaultZone); break;
+                        case "RECURRENCE-ID": cur.RecurrenceId = ParseTime(value, prm, defaultZone, misses); break;
                     }
                 }
                 catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
@@ -273,25 +275,43 @@ namespace CalendarFlyout.Core
 
         private static readonly Dictionary<string, TimeZoneInfo?> ZoneCache = new(StringComparer.OrdinalIgnoreCase);
 
-        internal static TimeZoneInfo? ResolveZone(string id)
+        private const int MaxZoneCache = 1024;
+
+        /// <summary>Liczba stref w statycznym cache (dla testów).</summary>
+        internal static int ZoneCacheCount { get { lock (ZoneCache) return ZoneCache.Count; } }
+
+        /// <summary>
+        /// Strefa z TZID. Statyczny cache trzyma tylko znalezione strefy (najwyżej 1024), a nieznane TZID
+        /// z obcego pliku trafiają do <paramref name="misses"/> na czas jednego parsowania.
+        /// </summary>
+        internal static TimeZoneInfo? ResolveZone(string id, HashSet<string>? misses = null)
         {
             id = id.Trim().Trim('"').TrimStart('/');
-            if (id.Length == 0) return null;
+            if (id.Length is 0 or > 128) return null;
             lock (ZoneCache)
-            {
                 if (ZoneCache.TryGetValue(id, out var cached)) return cached;
-                TimeZoneInfo? tz = null;
-                if (TimeZoneInfo.TryFindSystemTimeZoneById(id, out var a)) tz = a;
-                else if (TimeZoneInfo.TryConvertIanaIdToWindowsId(id, out var win) && TimeZoneInfo.TryFindSystemTimeZoneById(win, out var b)) tz = b;
-                else if (TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) && TimeZoneInfo.TryFindSystemTimeZoneById(iana, out var c)) tz = c;
-                ZoneCache[id] = tz;
-                return tz;
+            if (misses != null && misses.Contains(id)) return null;
+
+            TimeZoneInfo? tz = null;
+            if (TimeZoneInfo.TryFindSystemTimeZoneById(id, out var a)) tz = a;
+            else if (TimeZoneInfo.TryConvertIanaIdToWindowsId(id, out var win) && TimeZoneInfo.TryFindSystemTimeZoneById(win, out var b)) tz = b;
+            else if (TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) && TimeZoneInfo.TryFindSystemTimeZoneById(iana, out var c)) tz = c;
+
+            if (tz != null)
+            {
+                lock (ZoneCache)
+                {
+                    if (ZoneCache.Count >= MaxZoneCache) ZoneCache.Clear();
+                    ZoneCache[id] = tz;
+                }
             }
+            else misses?.Add(id);
+            return tz;
         }
 
         private static readonly string[] DateTimeFormats = { "yyyyMMdd'T'HHmmss", "yyyyMMdd'T'HHmm" };
 
-        internal static IcsTime ParseTime(string value, Dictionary<string, string> prm, TimeZoneInfo? defaultZone)
+        internal static IcsTime ParseTime(string value, Dictionary<string, string> prm, TimeZoneInfo? defaultZone, HashSet<string>? misses = null)
         {
             var v = value.Trim();
             bool isDate = (prm.TryGetValue("VALUE", out var vt) && vt.Equals("DATE", StringComparison.OrdinalIgnoreCase)) || v.Length == 8;
@@ -304,7 +324,7 @@ namespace CalendarFlyout.Core
             var core = utc ? v[..^1] : v;
             var dt = DateTime.ParseExact(core, DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None);
             if (utc) return new IcsTime(dt, null, true, false);
-            var zone = prm.TryGetValue("TZID", out var tzid) ? ResolveZone(tzid) : defaultZone;
+            var zone = prm.TryGetValue("TZID", out var tzid) ? ResolveZone(tzid, misses) : defaultZone;
             return new IcsTime(dt, zone, false, false);
         }
 
