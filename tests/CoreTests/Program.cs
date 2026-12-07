@@ -429,6 +429,20 @@ Check("SEC-15: 6to4 2002:c0a8:101:: prywatny", IcsCalendarSource.IsPrivateAddres
 Check("SEC-15: ::127.0.0.1 prywatny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("::7f00:1")));
 Check("SEC-15: multicast ff02::1 i 224.0.0.1 prywatne", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("ff02::1")) && IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("224.0.0.1")));
 Check("SEC-15: 2001:4860::8888 publiczny", !IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("2001:4860::8888")));
+foreach (var priv in new[] { "2001:0:4136:e378:8000:63bf:3fff:fdd2", "64:ff9b:1::a00:1", "2001:db8::1", "3fff::1", "fe80::1", "fd00::1", "100::1", "::" })
+    Check($"SEC-15: IPv6 {priv} lokalny albo specjalny", IcsCalendarSource.IsPrivateAddress(IPAddress.Parse(priv)));
+Check("SEC-15: 2a00:1450::1 publiczny", !IcsCalendarSource.IsPrivateAddress(IPAddress.Parse("2a00:1450::1")));
+bool? closeLocal = null, closePublic = null;
+async Task<bool?> CloseFlag(string start)
+{
+    bool? flag = null;
+    var hh = new LambdaHandler(r => { flag = r.Headers.ConnectionClose; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ics) }; });
+    await new IcsCalendarSource("c", "C", "#000000", () => start, new MemCache(), new HttpClient(hh)).LoadAsync(CancellationToken.None);
+    return flag;
+}
+closeLocal = await CloseFlag("https://192.168.1.5/cal.ics");
+closePublic = await CloseFlag("https://203.0.113.10/cal.ics");
+Check("SEC-15: połączenie bez filtra (adres lokalny) nie wraca do puli", closeLocal == true && closePublic != true, $"{closeLocal}/{closePublic}");
 
 // SEC-15 po przeglądzie: DNS rebinding. Sprawdzenie widzi adres publiczny, połączenie dostałoby 127.0.0.1.
 {

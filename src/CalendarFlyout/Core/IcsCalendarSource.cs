@@ -159,6 +159,9 @@ namespace CalendarFlyout.Core
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, current);
                 req.Options.Set(PublicOnlyKey, startPublic);
+                // Połączenie otwarte bez filtra adresów nie wraca do puli, więc późniejsze żądanie z PublicOnlyKey
+                // do tej samej nazwy nie użyje połączenia z adresem lokalnym (filtr działa tylko przy łączeniu).
+                if (!startPublic) req.Headers.ConnectionClose = true;
                 using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 if ((int)resp.StatusCode is >= 300 and < 400 && resp.Headers.Location is Uri loc)
                 {
@@ -270,16 +273,20 @@ namespace CalendarFlyout.Core
             if (IPAddress.IsLoopback(a)) return true;
             if (a.AddressFamily == AddressFamily.InterNetworkV6)
             {
-                if (a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || a.IsIPv6Multicast || a.Equals(IPAddress.IPv6Any)) return true;
                 var b6 = a.GetAddressBytes();
-                if ((b6[0] & 0xFE) == 0xFC) return true; // ULA fc00::/7
-                // Adresy z osadzonym IPv4 ocenia się po tym IPv4: NAT64 64:ff9b::/96, 6to4 2002::/16, zgodny z IPv4 ::/96
+                // Adresy z osadzonym IPv4 ocenia się po tym IPv4: zgodny z IPv4 ::/96, NAT64 64:ff9b::/96, 6to4 2002::/16
+                if (b6.AsSpan(0, 12).IndexOfAnyExcept((byte)0) < 0)
+                    return IsPrivateAddress(new IPAddress(b6.AsSpan(12, 4)));
                 if (b6[0] == 0x00 && b6[1] == 0x64 && b6[2] == 0xFF && b6[3] == 0x9B && b6.AsSpan(4, 8).IndexOfAnyExcept((byte)0) < 0)
                     return IsPrivateAddress(new IPAddress(b6.AsSpan(12, 4)));
                 if (b6[0] == 0x20 && b6[1] == 0x02)
                     return IsPrivateAddress(new IPAddress(b6.AsSpan(2, 4)));
-                if (b6.AsSpan(0, 12).IndexOfAnyExcept((byte)0) < 0)
-                    return IsPrivateAddress(new IPAddress(b6.AsSpan(12, 4)));
+                // Domyślnie lokalny: publiczne są tylko globalne adresy unicast 2000::/3 (bez ULA, link-local, multicast,
+                // lokalnego NAT64 64:ff9b:1::/48 i innych) poza zakresami specjalnymi niżej.
+                if ((b6[0] & 0xE0) != 0x20) return true;
+                if (b6[0] == 0x20 && b6[1] == 0x01 && b6[2] < 0x02) return true;                       // 2001::/23, z Teredo 2001::/32
+                if (b6[0] == 0x20 && b6[1] == 0x01 && b6[2] == 0x0D && b6[3] == 0xB8) return true;   // dokumentacja 2001:db8::/32
+                if (b6[0] == 0x3F && b6[1] == 0xFF && (b6[2] & 0xF0) == 0) return true;                // dokumentacja 3fff::/20
                 return false;
             }
             var b = a.GetAddressBytes();
