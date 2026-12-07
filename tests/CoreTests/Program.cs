@@ -492,6 +492,16 @@ if (System.Net.Sockets.Socket.OSSupportsIPv6)
     Check("SEC-21: wolny ::1 -> oba listenery na tym samym porcie", v4ok && v6ok, $"v4={v4ok} v6={v6ok}");
 }
 
+// SEC-35: RECURRENCE-ID na skraju zakresu dat nie może wywrócić GetEvents całego kalendarza
+foreach (var rid in new[] { "RECURRENCE-ID;TZID=Pacific/Kiritimati:00010101T000000", "RECURRENCE-ID:99991231T235959Z", "RECURRENCE-ID;TZID=Pacific/Pago_Pago:99991231T235959", "RECURRENCE-ID;TZID=Europe/Warsaw:20260329T023000" })
+{
+    var icsRid = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ok\r\nDTSTART:20261110T100000Z\r\nSUMMARY:Zwykłe\r\nEND:VEVENT\r\n" +
+                 "BEGIN:VEVENT\r\nUID:r\r\n" + rid + "\r\nDTSTART:20261111T100000Z\r\nSUMMARY:Nadpisane\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    Exception? gerr = null; int cnt = -1;
+    try { cnt = IcsCalendar.Parse(icsRid).GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count(e => e.Uid == "ok"); } catch (Exception ex) { gerr = ex; }
+    Check($"SEC-35: {rid} nie przerywa GetEvents", gerr == null && cnt == 1, gerr?.GetType().Name + " " + gerr?.Message);
+}
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
