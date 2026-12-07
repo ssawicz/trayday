@@ -102,7 +102,7 @@ Google Calendar API jest bezpłatne i ma tylko limity zapytań, z których progr
 
 - Do listy kalendarzy (tylko odczyt) i do wydarzeń (odczyt i zapis) we wszystkich kalendarzach, do których masz dostęp. Do Gmaila, Dysku, kontaktów, ustawień kalendarzy i ich udostępniania nie ma dostępu.
 - Token odświeżania jest zapisany zaszyfrowany DPAPI. Kto ukradnie go razem z Twoim kontem Windows, może czytać i zmieniać wydarzenia.
-- Przycisk „Rozłącz” w ustawieniach unieważnia token w Google. Dostęp możesz też odebrać na https://myaccount.google.com/connections.
+- Przycisk „Rozłącz” w ustawieniach unieważnia token w Google. Unieważnienie wymaga sieci; jeśli Google go nie potwierdzi, program usunie token z komputera i powie, że dostęp trzeba odebrać ręcznie. Wczytanie nowego pliku klienta i „Połącz ponownie” też najpierw unieważniają stary token. Dostęp możesz też odebrać na https://myaccount.google.com/connections.
 - Logowanie przekierowuje tylko na `127.0.0.1` (losowy port) i używa PKCE oraz parametru `state`.
 - Konto służbowe lub szkolne (Google Workspace) może nie zadziałać, jeśli administrator zablokował niezweryfikowane aplikacje. Użyj wtedy adresów iCal albo poproś o udostępnienie kalendarza na prywatne konto Google.
 

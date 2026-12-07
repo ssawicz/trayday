@@ -109,11 +109,18 @@ namespace CalendarFlyout.Core
             }
         }
 
-        /// <summary>Unieważnia refresh token po stronie Google (przy rozłączaniu konta).</summary>
-        public static async Task RevokeAsync(HttpClient http, string refreshToken, CancellationToken ct)
+        /// <summary>
+        /// Unieważnia refresh token po stronie Google (przy rozłączaniu konta). Zwraca true, gdy Google
+        /// potwierdził unieważnienie albo token był już nieważny; false przy każdej innej odpowiedzi.
+        /// Błędy sieci przechodzą dalej jako wyjątki.
+        /// </summary>
+        public static async Task<bool> RevokeAsync(HttpClient http, string refreshToken, CancellationToken ct)
         {
             using var body = new FormUrlEncodedContent(new Dictionary<string, string> { ["token"] = refreshToken });
-            using var _ = await http.PostAsync(RevokeEndpoint, body, ct).ConfigureAwait(false);
+            using var resp = await http.PostAsync(RevokeEndpoint, body, ct).ConfigureAwait(false);
+            if (resp.IsSuccessStatusCode) return true;
+            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return resp.StatusCode == System.Net.HttpStatusCode.BadRequest && ReadError(json) == "invalid_token"; // już nieważny
         }
 
         /// <summary>

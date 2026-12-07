@@ -87,6 +87,14 @@ var src2 = new GoogleCalendarSource("ci@group.calendar.google.com", "Praca", "#D
 var p2 = await src2.LoadAsync(CancellationToken.None);
 Check("invalid_grant -> komunikat + dane z cache", src2.FromCache && src2.LastError!.Contains("połącz konto ponownie") && p2.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count == 3, src2.LastError);
 
+// SEC-07: wynik unieważnienia tokenu w Google
+async Task<bool> Revoke(HttpStatusCode code, string body) =>
+    await GoogleAuth.RevokeAsync(new HttpClient(new FixedHandler(code, body)), "RT-1", CancellationToken.None);
+Check("SEC-07: revoke 200 -> true", await Revoke(HttpStatusCode.OK, "{}"));
+Check("SEC-07: revoke 400 invalid_token -> true (już nieważny)", await Revoke(HttpStatusCode.BadRequest, "{\"error\":\"invalid_token\"}"));
+Check("SEC-07: revoke 503 -> false", !await Revoke(HttpStatusCode.ServiceUnavailable, ""));
+Check("SEC-07: revoke 400 inny błąd -> false", !await Revoke(HttpStatusCode.BadRequest, "{\"error\":\"invalid_request\"}"));
+
 // SEC-13: źródło rozłączonego konta nie odtwarza pamięci podręcznej
 var spy = new SpyCache();
 await new GoogleCalendarSource("ci@group.calendar.google.com", "Praca", "#D50000", api, spy, () => false).LoadAsync(CancellationToken.None);
@@ -183,4 +191,14 @@ class SpyCache : ITextCache
     public string? Read(string key) => null;
     public void Write(string key, string text) => Writes++;
     public void Delete(string key) => Deletes++;
+}
+
+/// <summary>Zawsze ta sama odpowiedź (np. endpoint revoke).</summary>
+class FixedHandler : HttpMessageHandler
+{
+    private readonly HttpStatusCode _code;
+    private readonly string _body;
+    public FixedHandler(HttpStatusCode code, string body) { _code = code; _body = body; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(_code) { Content = new StringContent(_body, Encoding.UTF8, "application/json") });
 }

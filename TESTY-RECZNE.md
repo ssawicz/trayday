@@ -47,7 +47,8 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 
 - [ ] Wczytanie pliku klienta OAuth, „Połącz konto Google”, logowanie w przeglądarce; lista kalendarzy pojawia się w ustawieniach.
 - [ ] Przycisk „+” dodaje wydarzenie do wybranego kalendarza; widać je w Kalendarzu Google.
-- [ ] „Rozłącz” unieważnia dostęp (znika z myaccount.google.com/connections).
+- [ ] „Rozłącz” unieważnia dostęp (znika z myaccount.google.com/connections) i pokazuje „Rozłączono, dostęp w Google unieważniony”.
+- [ ] SEC-07: „Rozłącz” przy wyłączonej sieci: czerwony komunikat z linkiem myaccount.google.com/connections, token znika z `settings.json`. Wczytanie nowego pliku klienta przy połączonym koncie: stary dostęp znika z myaccount.google.com/connections, lista kalendarzy jest pusta.
 
 ## Powiadomienia
 

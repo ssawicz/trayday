@@ -38,15 +38,43 @@ namespace CalendarFlyout.Win
         public IReadOnlyList<GoogleCalendarSelection> Calendars => _settings.Google?.Calendars ?? new List<GoogleCalendarSelection>();
         public IReadOnlyList<GoogleCalendarSelection> WritableCalendars => Calendars.Where(c => c.CanWrite).ToList();
 
-        public void ImportClientJson(string json)
+        /// <summary>
+        /// Zapisuje nowego klienta OAuth. Poprzednie połączenie jest najpierw rozłączane (unieważnienie tokenu
+        /// w Google, usunięcie kalendarzy i pamięci podręcznej), bo nowy klient i tak wymaga ponownego logowania.
+        /// Zwraca false, gdy Google nie potwierdził unieważnienia starego tokenu.
+        /// </summary>
+        public async Task<bool> ImportClientJsonAsync(string json)
         {
-            var info = GoogleClientInfo.Parse(json); // FormatException z czytelnym komunikatem
+            var info = GoogleClientInfo.Parse(json); // FormatException z czytelnym komunikatem; zły plik niczego nie rusza
+            bool revoked = true;
             var acc = Account;
-            acc.ProtectedClient = Dpapi.ProtectString(info.ToJson());
-            acc.ProtectedRefreshToken = "";   // nowy klient = trzeba się zalogować od nowa
-            acc.AccountName = null;
-            _client = null;
+            if (!string.IsNullOrEmpty(acc.ProtectedRefreshToken) || acc.Calendars.Count > 0)
+                revoked = await DisconnectAsync();
+            _gen.Change(() =>
+            {
+                acc.ProtectedClient = Dpapi.ProtectString(info.ToJson());
+                acc.ProtectedRefreshToken = "";
+                acc.AccountName = null;
+                _client = null;
+            });
             _store.Save(_settings);
+            return revoked;
+        }
+
+        /// <summary>Unieważnia token w Google z limitem 15 s. true = potwierdzone albo nie było czego unieważniać.</summary>
+        private async Task<bool> TryRevokeAsync(string? refresh)
+        {
+            if (refresh == null) return true;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                return await GoogleAuth.RevokeAsync(_http, refresh, cts.Token);
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write(ex);
+                return false;
+            }
         }
 
         private GoogleClientInfo? LoadClient()
@@ -71,6 +99,18 @@ namespace CalendarFlyout.Win
         public async Task ConnectAsync(CancellationToken ct)
         {
             var info = LoadClient() ?? throw new GoogleAuthException("Najpierw wczytaj plik klienta OAuth.");
+            // „Połącz ponownie”: stary token nie może zostać ważny w Google po wymianie na nowy
+            var old = Dpapi.TryUnprotectString(_settings.Google?.ProtectedRefreshToken);
+            if (old != null)
+            {
+                await TryRevokeAsync(old); // błąd tylko w logu: nowe logowanie i tak unieważnia lokalny token
+                _gen.Change(() =>
+                {
+                    Account.ProtectedRefreshToken = "";
+                    _client = null;
+                });
+                _store.Save(_settings);
+            }
             var refresh = await GoogleAuth.AuthorizeInteractiveAsync(info, _http, OpenAuthPage, ct);
             _gen.Change(() =>
             {
@@ -121,19 +161,13 @@ namespace CalendarFlyout.Win
 
         public Task CreateEventAsync(string calendarId, NewEvent e, CancellationToken ct) => Client.CreateEventAsync(calendarId, e, ct);
 
-        /// <summary>Unieważnia token w Google i usuwa go lokalnie razem z cache. Dane klienta OAuth zostają.</summary>
-        public async Task DisconnectAsync()
+        /// <summary>
+        /// Unieważnia token w Google i usuwa go lokalnie razem z cache. Dane klienta OAuth zostają.
+        /// Zwraca false, gdy Google nie potwierdził unieważnienia (brak sieci, błąd serwera); dane lokalne są usuwane zawsze.
+        /// </summary>
+        public async Task<bool> DisconnectAsync()
         {
-            var refresh = Dpapi.TryUnprotectString(_settings.Google?.ProtectedRefreshToken);
-            if (refresh != null)
-            {
-                try
-                {
-                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                    await GoogleAuth.RevokeAsync(_http, refresh, cts.Token);
-                }
-                catch (Exception ex) { ErrorLog.Write(ex); }
-            }
+            bool revoked = await TryRevokeAsync(Dpapi.TryUnprotectString(_settings.Google?.ProtectedRefreshToken));
             var acc = Account;
             // nowa generacja: trwające odświeżanie nie odtworzy już pamięci podręcznej
             _gen.Change(() => ClearLocalData(acc));
@@ -142,6 +176,7 @@ namespace CalendarFlyout.Win
             _settings.RemindersSince = DateTime.Now;
             _store.Save(_settings);
             _store.PurgeBackups();
+            return revoked;
         }
 
         /// <summary>Usuwa z komputera token, listę kalendarzy i pobrane wydarzenia konta. Wołane pod blokadą generacji.</summary>

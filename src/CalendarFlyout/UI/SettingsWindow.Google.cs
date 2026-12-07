@@ -64,7 +64,7 @@ namespace CalendarFlyout.UI
             catch (Exception ex) { ErrorLog.Write(ex); GoogleFail("Nie udało się zapisać wyboru."); }
         }
 
-        private void GoogleImport_Click(object sender, RoutedEventArgs e)
+        private async void GoogleImport_Click(object sender, RoutedEventArgs e)
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
@@ -77,8 +77,12 @@ namespace CalendarFlyout.UI
             {
                 var info = new FileInfo(dlg.FileName);
                 if (info.Length > 64 * 1024) { GoogleFail("To nie jest plik klienta OAuth (za duży)."); return; }
-                _google.ImportClientJson(File.ReadAllText(dlg.FileName));
-                GoogleOk("Wczytano dane klienta (zapisane zaszyfrowane). Plik .json możesz teraz usunąć z dysku. Teraz kliknij „Połącz konto Google”.");
+                bool revoked = await _google.ImportClientJsonAsync(File.ReadAllText(dlg.FileName));
+                if (revoked)
+                    GoogleOk("Wczytano dane klienta (zapisane zaszyfrowane). Plik .json możesz teraz usunąć z dysku. Teraz kliknij „Połącz konto Google”.");
+                else
+                    GoogleFail("Wczytano dane klienta, ale Google nie potwierdził unieważnienia poprzedniego połączenia. Odbierz dostęp ręcznie na myaccount.google.com/connections, potem kliknij „Połącz konto Google”.");
+                await _onChanged();
             }
             catch (FormatException ex) { GoogleFail(ex.Message); }
             catch (System.Text.Json.JsonException) { GoogleFail("Plik nie jest poprawnym JSON-em."); }
@@ -123,14 +127,16 @@ namespace CalendarFlyout.UI
 
         private async void GoogleDisconnect_Click(object sender, RoutedEventArgs e)
         {
-            var r = MessageBox.Show(this, "Rozłączyć konto Google? Token dostępu zostanie unieważniony w Google i usunięty z komputera.",
+            var r = MessageBox.Show(this, "Rozłączyć konto Google? Spróbuję unieważnić dostęp w Google i usunę token oraz pobrane wydarzenia z komputera.",
                 "Rozłącz konto", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) return;
             SetGoogleBusy(true);
             try
             {
-                await _google.DisconnectAsync();
-                GoogleOk("Rozłączono.");
+                if (await _google.DisconnectAsync())
+                    GoogleOk("Rozłączono, dostęp w Google unieważniony.");
+                else
+                    GoogleFail("Rozłączono na tym komputerze, ale Google nie potwierdził unieważnienia. Odbierz dostęp ręcznie na myaccount.google.com/connections.");
                 await _onChanged();
             }
             catch (Exception ex) { ErrorLog.Write(ex); GoogleFail("Błąd rozłączania."); }
