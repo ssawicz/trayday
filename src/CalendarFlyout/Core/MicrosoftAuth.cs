@@ -42,12 +42,13 @@ namespace CalendarFlyout.Core
         private readonly string _clientId;
         private readonly HttpClient _http;
         private readonly Func<string?> _loadRefreshToken;
-        private readonly Action<string> _saveRefreshToken;
+        /// <summary>(stary, nowy) refresh token: zapisujący sprawdza, czy zapisany token to wciąż ten stary.</summary>
+        private readonly Action<string, string> _saveRefreshToken;
         private readonly SemaphoreSlim _lock = new(1, 1);
         private string? _accessToken;
         private DateTime _expiresUtc;
 
-        public MicrosoftAuth(string clientId, HttpClient http, Func<string?> loadRefreshToken, Action<string> saveRefreshToken)
+        public MicrosoftAuth(string clientId, HttpClient http, Func<string?> loadRefreshToken, Action<string, string> saveRefreshToken)
         {
             _clientId = clientId;
             _http = http;
@@ -91,7 +92,7 @@ namespace CalendarFlyout.Core
                 _expiresUtc = DateTime.UtcNow.AddSeconds(Math.Max(60, expiresIn - 120));
                 // nowy refresh token zastępuje stary; bez zapisu następne uruchomienie użyłoby nieważnego
                 if (doc.RootElement.TryGetProperty("refresh_token", out var r) && r.GetString() is { Length: > 0 } newRefresh && newRefresh != refresh)
-                    _saveRefreshToken(newRefresh);
+                    _saveRefreshToken(refresh, newRefresh);
                 return _accessToken ?? throw new MicrosoftAuthException("brak tokenu dostępu");
             }
             finally

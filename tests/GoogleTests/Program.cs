@@ -87,6 +87,11 @@ var src2 = new GoogleCalendarSource("ci@group.calendar.google.com", "Praca", "#D
 var p2 = await src2.LoadAsync(CancellationToken.None);
 Check("invalid_grant -> komunikat + dane z cache", src2.FromCache && src2.LastError!.Contains("połącz konto ponownie") && p2.GetEvents(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).Count == 3, src2.LastError);
 
+// SEC-13: źródło rozłączonego konta nie odtwarza pamięci podręcznej
+var spy = new SpyCache();
+await new GoogleCalendarSource("ci@group.calendar.google.com", "Praca", "#D50000", api, spy, () => false).LoadAsync(CancellationToken.None);
+Check("SEC-13: rozłączone konto -> brak zapisu cache, plik usunięty", spy.Writes == 0 && spy.Deletes == 1, $"zapisy={spy.Writes}, usunięcia={spy.Deletes}");
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -169,4 +174,13 @@ class GoogleStub : HttpMessageHandler
         }
         return Json("{}", HttpStatusCode.NotFound);
     }
+}
+
+/// <summary>Atrapa pamięci podręcznej licząca zapisy i usunięcia.</summary>
+class SpyCache : ITextCache
+{
+    public int Writes, Deletes;
+    public string? Read(string key) => null;
+    public void Write(string key, string text) => Writes++;
+    public void Delete(string key) => Deletes++;
 }

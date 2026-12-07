@@ -178,6 +178,17 @@ namespace CalendarFlyout.Win
         {
             try { File.Delete(PathFor(key)); } catch { }
         }
+
+        /// <summary>Usuwa wszystkie pliki jednego źródła (np. 'm' = Microsoft), także kalendarzy spoza bieżącej listy.</summary>
+        public void DeleteSource(char prefix)
+        {
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(AppPaths.Cache, prefix + "_*.bin"))
+                    try { File.Delete(f); } catch { }
+            }
+            catch (Exception ex) { ErrorLog.Write(ex); }
+        }
     }
 
     /// <summary>Ustawienia w %APPDATA%\CalendarFlyout\settings.json (adresy iCal tylko zaszyfrowane).</summary>
@@ -238,7 +249,7 @@ namespace CalendarFlyout.Win
             }
         }
 
-        // Zapis bywa wołany także z wątku w tle (nowy refresh token Microsoft), więc jeden zapis naraz.
+        // Zapis rotowanego tokenu Microsoft idzie przez wątek UI (MicrosoftHub), blokada to obrona w głąb.
         private static readonly object SaveLock = new();
 
         /// <summary>Zapis po zmianie zrobionej przez użytkownika: zastępuje też plik, którego nie dało się wczytać.</summary>

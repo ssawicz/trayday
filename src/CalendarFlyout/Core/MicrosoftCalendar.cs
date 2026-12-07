@@ -224,6 +224,7 @@ namespace CalendarFlyout.Core
         private readonly string _calendarId;
         private readonly MicrosoftCalendarClient _client;
         private readonly ITextCache _cache;
+        private readonly Func<bool> _isCurrent;
 
         public string Id { get; }
         public string Name { get; }
@@ -231,7 +232,7 @@ namespace CalendarFlyout.Core
         public string? LastError { get; private set; }
         public bool FromCache { get; private set; }
 
-        public MicrosoftCalendarSource(string calendarId, string name, string color, MicrosoftCalendarClient client, ITextCache cache)
+        public MicrosoftCalendarSource(string calendarId, string name, string color, MicrosoftCalendarClient client, ITextCache cache, Func<bool>? isCurrent = null)
         {
             _calendarId = calendarId;
             Id = "m:" + calendarId;
@@ -239,6 +240,7 @@ namespace CalendarFlyout.Core
             Color = color;
             _client = client;
             _cache = cache;
+            _isCurrent = isCurrent ?? (() => true);
         }
 
         public async Task<IEventProvider> LoadAsync(CancellationToken ct)
@@ -249,7 +251,9 @@ namespace CalendarFlyout.Core
             try
             {
                 var events = await _client.ListEventsAsync(_calendarId, from, to, ct).ConfigureAwait(false);
-                try { _cache.Write(Id, JsonSerializer.Serialize(events)); } catch { }
+                // konto rozłączone w trakcie pobierania: nie odtwarzamy pamięci podręcznej
+                if (_isCurrent()) { try { _cache.Write(Id, JsonSerializer.Serialize(events)); } catch { } }
+                if (!_isCurrent()) _cache.Delete(Id); // domknięcie wyścigu z rozłączeniem
                 LastError = null;
                 FromCache = false;
                 return new ListEventProvider(events);

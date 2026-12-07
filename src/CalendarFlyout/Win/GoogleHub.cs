@@ -19,6 +19,8 @@ namespace CalendarFlyout.Win
         private readonly HttpClient _http;
         private readonly ITextCache _cache;
         private GoogleCalendarClient? _client;
+        /// <summary>Zmiana konta unieważnia operacje w tle rozpoczęte wcześniej (SEC-13).</summary>
+        private readonly AccountGeneration _gen = new();
 
         public GoogleHub(AppSettings settings, SettingsStore store, HttpClient http, ITextCache cache)
         {
@@ -60,7 +62,8 @@ namespace CalendarFlyout.Win
             {
                 if (_client != null) return _client;
                 var info = LoadClient() ?? throw new GoogleAuthException("brak danych klienta OAuth", needsReconnect: true);
-                var auth = new GoogleAuth(info, _http, () => Dpapi.TryUnprotectString(_settings.Google?.ProtectedRefreshToken));
+                var gen = _gen.Current;
+                var auth = new GoogleAuth(info, _http, () => _gen.IsCurrent(gen) ? Dpapi.TryUnprotectString(_settings.Google?.ProtectedRefreshToken) : null);
                 return _client = new GoogleCalendarClient(auth, _http);
             }
         }
@@ -69,8 +72,11 @@ namespace CalendarFlyout.Win
         {
             var info = LoadClient() ?? throw new GoogleAuthException("Najpierw wczytaj plik klienta OAuth.");
             var refresh = await GoogleAuth.AuthorizeInteractiveAsync(info, _http, OpenAuthPage, ct);
-            Account.ProtectedRefreshToken = Dpapi.ProtectString(refresh);
-            _client = null;
+            _gen.Change(() =>
+            {
+                Account.ProtectedRefreshToken = Dpapi.ProtectString(refresh);
+                _client = null;
+            });
             _store.Save(_settings);
             await SyncCalendarListAsync(ct);
         }
@@ -99,6 +105,7 @@ namespace CalendarFlyout.Win
             var c = Account.Calendars.FirstOrDefault(x => x.Id == calendarId);
             if (c == null) return;
             c.Enabled = enabled;
+            if (!enabled) _cache.Delete("g:" + calendarId);
             _store.Save(_settings);
         }
 
@@ -107,8 +114,9 @@ namespace CalendarFlyout.Win
             if (!IsConnected) yield break;
             GoogleCalendarClient client;
             try { client = Client; } catch { yield break; }
+            var isCurrent = _gen.Snapshot();
             foreach (var c in Calendars.Where(c => c.Enabled))
-                yield return new GoogleCalendarSource(c.Id, c.Name, c.Color, client, _cache);
+                yield return new GoogleCalendarSource(c.Id, c.Name, c.Color, client, _cache, isCurrent);
         }
 
         public Task CreateEventAsync(string calendarId, NewEvent e, CancellationToken ct) => Client.CreateEventAsync(calendarId, e, ct);
@@ -127,16 +135,24 @@ namespace CalendarFlyout.Win
                 catch (Exception ex) { ErrorLog.Write(ex); }
             }
             var acc = Account;
-            foreach (var c in acc.Calendars) _cache.Delete("g:" + c.Id);
-            acc.ProtectedRefreshToken = "";
-            acc.AccountName = null;
-            acc.Calendars.Clear();
-            _client = null;
+            // nowa generacja: trwające odświeżanie nie odtworzy już pamięci podręcznej
+            _gen.Change(() => ClearLocalData(acc));
             // klucze pokazanych przypomnień też dotyczą wydarzeń tego konta
             _settings.ShownReminders.Clear();
             _settings.RemindersSince = DateTime.Now;
             _store.Save(_settings);
             _store.PurgeBackups();
+        }
+
+        /// <summary>Usuwa z komputera token, listę kalendarzy i pobrane wydarzenia konta. Wołane pod blokadą generacji.</summary>
+        private void ClearLocalData(GoogleAccountConfig acc)
+        {
+            foreach (var c in acc.Calendars) _cache.Delete("g:" + c.Id);
+            if (_cache is DpapiFileCache files) files.DeleteSource('g'); // także pliki kalendarzy spoza bieżącej listy
+            acc.ProtectedRefreshToken = "";
+            acc.AccountName = null;
+            acc.Calendars.Clear();
+            _client = null;
         }
 
         private static void OpenAuthPage(string url)
