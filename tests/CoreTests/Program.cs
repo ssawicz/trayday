@@ -414,6 +414,84 @@ var bigIcs = "BEGIN:VCALENDAR\r\n" + new string('X', IcsCalendarSource.MaxChars 
 var (e7, _) = await LoadVia("https://203.0.113.10/cal.ics", u => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(bigIcs) });
 Check("SEC-16: plik > 5 MB znaków -> plik za duży", e7 == "plik za duży", e7);
 
+// SEC-20: bezczynne i zerwane połączenia nie przerywają logowania
+async Task<string> SendRaw(int port, string line)
+{
+    using var c = new System.Net.Sockets.TcpClient();
+    await c.ConnectAsync(IPAddress.Loopback, port);
+    var st = c.GetStream();
+    var b = System.Text.Encoding.ASCII.GetBytes(line + "\r\nHost: x\r\n\r\n");
+    await st.WriteAsync(b);
+    var buf = new byte[4096];
+    int n = 0;
+    try { n = await st.ReadAsync(buf).AsTask().WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
+    return System.Text.Encoding.ASCII.GetString(buf, 0, n);
+}
+Exception OnErr(string e, string? d) => new InvalidOperationException("oauth:" + e);
+{
+    using var lb = OAuthLoopback.StartIpv4();
+    var swLb = System.Diagnostics.Stopwatch.StartNew();
+    var wait = lb.WaitForCodeAsync("ok-state", "ok", OnErr, CancellationToken.None);
+    var idle = new System.Net.Sockets.TcpClient();
+    await idle.ConnectAsync(IPAddress.Loopback, lb.Port);
+    var rst = new System.Net.Sockets.TcpClient();
+    await rst.ConnectAsync(IPAddress.Loopback, lb.Port);
+    rst.LingerState = new System.Net.Sockets.LingerOption(true, 0);
+    rst.Close();
+    var badState = await SendRaw(lb.Port, "GET /?code=zly&state=inny HTTP/1.1");
+    Check("SEC-20: zły state nie kończy oczekiwania", badState.StartsWith("HTTP/1.1 400") && !wait.IsCompleted, badState.Split('\r')[0]);
+    await SendRaw(lb.Port, "GET /?code=x&state=ok-state HTTP/1.1");
+    string? got = null; Exception? werr = null;
+    try { got = await wait.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception ex) { werr = ex; }
+    Check("SEC-20: kod mimo bezczynnego i zerwanego połączenia, < 2 s", got == "x" && swLb.Elapsed < TimeSpan.FromSeconds(2), $"{got} {werr?.GetType().Name} {swLb.ElapsedMilliseconds} ms");
+    bool refused = false;
+    try { using var late = new System.Net.Sockets.TcpClient(); await late.ConnectAsync(IPAddress.Loopback, lb.Port); }
+    catch (System.Net.Sockets.SocketException) { refused = true; }
+    Check("SEC-20: po kodzie port nie przyjmuje połączeń", refused);
+    idle.Dispose();
+}
+{
+    using var lb = OAuthLoopback.StartIpv4();
+    var wait = lb.WaitForCodeAsync("ok-state", "ok", OnErr, CancellationToken.None);
+    await SendRaw(lb.Port, "GET /?error=access_denied&state=ok-state HTTP/1.1");
+    Exception? werr = null;
+    try { await wait.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception ex) { werr = ex; }
+    Check("SEC-20: error=access_denied z poprawnym state -> wyjątek z onError", werr is InvalidOperationException { Message: "oauth:access_denied" }, werr?.GetType().Name + " " + werr?.Message);
+}
+{
+    using var lb = OAuthLoopback.StartIpv4();
+    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+    var wait = lb.WaitForCodeAsync("ok-state", "ok", OnErr, cts.Token);
+    Exception? werr = null;
+    try { await wait.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception ex) { werr = ex; }
+    Check("SEC-20: anulowanie kończy oczekiwanie", werr is OperationCanceledException, werr?.GetType().Name);
+}
+
+// SEC-21: zajęty [::1]:port nie daje cichego przejścia na sam IPv4
+if (System.Net.Sockets.Socket.OSSupportsIPv6)
+{
+    var squat = new System.Net.Sockets.TcpListener(IPAddress.IPv6Loopback, 0) { ExclusiveAddressUse = true };
+    squat.Start();
+    int taken = ((IPEndPoint)squat.LocalEndpoint).Port;
+    int tries = 0;
+    Exception? ctorErr = null;
+    OAuthLoopback? lbBad = null;
+    try { lbBad = new OAuthLoopback(alsoIpv6: true, portForAttempt: _ => { tries++; return taken; }); }
+    catch (Exception ex) { ctorErr = ex; }
+    Check("SEC-21: zajęty ::1 -> IOException po wszystkich próbach, bez samego IPv4",
+        lbBad == null && ctorErr is System.IO.IOException && tries == OAuthLoopback.MaxAttempts, $"{ctorErr?.GetType().Name} tries={tries}");
+    lbBad?.Dispose();
+    int calls = 0;
+    using (var lbRetry = new OAuthLoopback(alsoIpv6: true, portForAttempt: a => { calls++; return a < 3 ? taken : 0; }))
+        Check("SEC-21: po zajętym porcie próbuje inny", lbRetry.Port != taken && calls == 4, $"port={lbRetry.Port} calls={calls}");
+    squat.Stop();
+    using var lbOk = OAuthLoopback.StartDualStack();
+    bool v4ok = false, v6ok = false;
+    try { using var c = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetwork); await c.ConnectAsync(IPAddress.Loopback, lbOk.Port); v4ok = true; } catch { }
+    try { using var c = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetworkV6); await c.ConnectAsync(IPAddress.IPv6Loopback, lbOk.Port); v6ok = true; } catch { }
+    Check("SEC-21: wolny ::1 -> oba listenery na tym samym porcie", v4ok && v6ok, $"v4={v4ok} v6={v6ok}");
+}
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 

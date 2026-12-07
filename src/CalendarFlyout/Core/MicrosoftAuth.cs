@@ -105,7 +105,13 @@ namespace CalendarFlyout.Core
         public static async Task<MicrosoftSignIn> AuthorizeInteractiveAsync(string clientId, HttpClient http, Action<string> openBrowser, CancellationToken ct)
         {
             if (!IsValidClientId(clientId)) throw new MicrosoftAuthException("Podaj identyfikator aplikacji (klienta) z Microsoft Entra.");
-            using var loopback = OAuthLoopback.StartDualStack();
+            OAuthLoopback loopback;
+            try { loopback = OAuthLoopback.StartDualStack(); }
+            catch (System.IO.IOException)
+            {
+                throw new MicrosoftAuthException("Nie udało się otworzyć lokalnego portu do logowania. Spróbuj ponownie za chwilę.");
+            }
+            using var loopbackScope = loopback;
             var redirect = $"http://localhost:{loopback.Port}";
             var state = OAuthLoopback.RandomToken(32);
             var verifier = OAuthLoopback.RandomToken(64);
