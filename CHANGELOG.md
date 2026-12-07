@@ -23,6 +23,8 @@ Poprawki z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Przed wyd
 - Plik iCal może mieć najwyżej 5 MB tekstu (wcześniej 20 MB), a odpowiedź, która nie zaczyna się od `BEGIN:VCALENDAR`, jest odrzucana od razu, bez pobierania całości (SEC-16). Bardzo duży kalendarz (np. pełny eksport z wieloletnią historią) pokaże błąd „plik za duży”.
 - Kalendarz z ponad 1000 wydarzeń w najbliższych dniach nie wywołuje już dymka i zapisu ustawień co minutę (SEC-18). Program pamięta do 20 000 pokazanych przypomnień i przy nadmiarze usuwa te o najstarszej dacie wydarzenia. Zbiorczy dymek z kilkoma przypomnieniami pojawia się najwyżej co 15 minut; przypomnienia, które w tym czasie przypadną, przyjdą w następnym dymku.
 - Logowanie Google i Microsoft nie kończy się już błędem, gdy z lokalnym portem logowania połączy się inny proces albo przeglądarka otworzy połączenie na zapas (SEC-20). Połączenia są obsługiwane równolegle, a port jest zamykany zaraz po otrzymaniu kodu. Przy logowaniu Microsoft program nie przechodzi po cichu na sam adres IPv4, gdy port na [::1] jest zajęty, tylko szuka innego portu (SEC-21).
+- Biblioteki systemowe (m.in. `crypt32.dll`, która szyfruje tokeny) są ładowane tylko z katalogu System32, nigdy z folderu programu (SEC-25).
+- Inny program nie może już po cichu zablokować uruchomienia TrayDay, zakładając obiekt o tej samej nazwie (SEC-26). Nazwy obiektów pojedynczej instancji zawierają identyfikator konta; gdy obiekt jest zajęty przez obcy proces, program pokazuje komunikat i zapisuje błąd w `error.log`. Błędy przy starcie i poza wątkiem okien też trafiają do `error.log`.
 
 ## 1.3.0 - 2026-12-04
 

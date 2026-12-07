@@ -176,6 +176,8 @@ Jeśli komputer był wyłączony, zaległe przypomnienie pokaże się w najbliż
 
 `build.cmd selfcontained` buduje plik .exe z .NET w środku (około 70 MB). Projekt nie ma zależności NuGet.
 
+Wersji przenośnej nie uruchamiaj z folderu Pobrane ani z innego katalogu, do którego zapisują inne programy lub konta. Trzymaj `CalendarFlyout.exe` np. w `%LOCALAPPDATA%\Programs\TrayDay`.
+
 ### Instalator
 
 1. Raz: `winget install JRSoftware.InnoSetup --scope user`.

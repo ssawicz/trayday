@@ -17,8 +17,6 @@ namespace CalendarFlyout
 {
     public partial class App : Application
     {
-        private const string InstanceName = @"Local\CalendarFlyout.Instance";
-        private const string ShowEventName = @"Local\CalendarFlyout.Show";
         private const uint VK_K = 0x4B;
 
         private Mutex? _mutex;
@@ -50,26 +48,46 @@ namespace CalendarFlyout
         {
             base.OnStartup(e);
 
+            // Handlery przed czymkolwiek, co może rzucić: inaczej błąd przy starcie kończy proces bez wpisu w error.log (SEC-26).
+            AppDomain.CurrentDomain.UnhandledException += (_, ex) => { if (ex.ExceptionObject is Exception err) ErrorLog.Write(err); };
+            DispatcherUnhandledException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.Handled = true; };
+            TaskScheduler.UnobservedTaskException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.SetObserved(); };
+
             if (e.Args.Any(a => string.Equals(a, PurgeSecretsSwitch, StringComparison.OrdinalIgnoreCase)))
             {
                 _ = PurgeSecretsAndExitAsync();
                 return;
             }
 
-            // jedna instancja; druga tylko prosi pierwszą o pokazanie okna
-            _mutex = new Mutex(true, InstanceName, out _ownsMutex);
-            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+            // Jedna instancja; druga tylko prosi pierwszą o pokazanie okna. Nazwy z SID użytkownika, żeby obiekt
+            // o stałej nazwie, założony przez inny proces lub konto w tej sesji, nie blokował programu (SEC-26).
+            var (instanceName, showEventName) = InstanceObjectNames();
+            try
+            {
+                _mutex = new Mutex(true, instanceName, out _ownsMutex);
+                _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, showEventName);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException or System.IO.IOException)
+            {
+                ErrorLog.Write(ex);
+                StartupBlocked();
+                return;
+            }
             if (!_ownsMutex)
             {
+                if (!OtherInstanceRunning())
+                {
+                    // mutex trzyma ktoś inny niż TrayDay: nie kończymy się po cichu
+                    ErrorLog.Write(new InvalidOperationException("Obiekt pojedynczej instancji jest zajęty, a TrayDay nie działa w tej sesji."));
+                    StartupBlocked();
+                    return;
+                }
                 _showEvent.Set();
                 Shutdown();
                 return;
             }
             _showWait = ThreadPool.RegisterWaitForSingleObject(_showEvent,
                 (_, _) => Dispatcher.BeginInvoke(new Action(() => _flyout.ShowFlyout())), null, -1, false);
-
-            DispatcherUnhandledException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.Handled = true; };
-            TaskScheduler.UnobservedTaskException += (_, ex) => { ErrorLog.Write(ex.Exception); ex.SetObserved(); };
 
             _http = CreateHttpClient();
             _icsHttp = CreateIcsHttpClient();
@@ -404,6 +422,35 @@ namespace CalendarFlyout
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
             _settingsWindow.Activate();
+        }
+
+        /// <summary>Nazwy mutexu i zdarzenia „pokaż panel” w przestrzeni Local, z SID bieżącego użytkownika.</summary>
+        private static (string Instance, string Show) InstanceObjectNames()
+        {
+            string sid;
+            try { sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "nosid"; }
+            catch { sid = "nosid"; }
+            return ($@"Local\TrayDay.{sid}.Instance", $@"Local\TrayDay.{sid}.Show");
+        }
+
+        /// <summary>Czy w tej sesji działa inny proces TrayDay (ten sam plik wykonywalny).</summary>
+        private static bool OtherInstanceRunning()
+        {
+            try
+            {
+                using var self = System.Diagnostics.Process.GetCurrentProcess();
+                var others = System.Diagnostics.Process.GetProcessesByName(self.ProcessName);
+                try { return others.Any(p => p.Id != self.Id && p.SessionId == self.SessionId); }
+                finally { foreach (var p in others) p.Dispose(); }
+            }
+            catch { return true; } // w razie wątpliwości zachowujemy się jak dotąd
+        }
+
+        private void StartupBlocked()
+        {
+            MessageBox.Show("Nie można uruchomić TrayDay: obiekt synchronizacji jest zajęty przez inny proces.\n\nSzczegóły są w pliku error.log.",
+                "TrayDay", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
         }
 
         private void ExitApp()

@@ -8,6 +8,9 @@ using System.Text.RegularExpressions;
 using CalendarFlyout.Core;
 using Microsoft.Win32;
 
+// Biblioteki systemowe (user32, kernel32, crypt32) tylko z System32, nie z katalogu programu (SEC-25).
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace CalendarFlyout.Win
 {
     internal static class NativeMethods
@@ -369,7 +372,14 @@ namespace CalendarFlyout.Win
             {
                 var p = Path.Combine(AppPaths.Local, "error.log");
                 if (File.Exists(p) && new FileInfo(p).Length > 1_000_000) File.Delete(p);
-                File.AppendAllText(p, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex.StackTrace}{Environment.NewLine}{Environment.NewLine}");
+                var sb = new StringBuilder();
+                sb.Append($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex.StackTrace}{Environment.NewLine}");
+                // przyczyny: tylko typ i komunikat (SEC-26)
+                int depth = 0;
+                for (var inner = ex.InnerException; inner != null && depth < 5; inner = inner.InnerException, depth++)
+                    sb.Append($"  <- {inner.GetType().FullName}: {inner.Message}{Environment.NewLine}");
+                sb.Append(Environment.NewLine);
+                File.AppendAllText(p, sb.ToString());
             }
             catch { }
         }
