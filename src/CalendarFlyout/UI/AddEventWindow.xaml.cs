@@ -15,6 +15,8 @@ namespace CalendarFlyout.UI
     {
         private readonly GoogleHub _google;
         private readonly Func<Task> _onAdded;
+        /// <summary>Zmieniane wydarzenie Google; null przy dodawaniu nowego.</summary>
+        private CalEvent? _editing;
         private static string? _lastCalendarId; // zapamiętany wybór w tej sesji
 
         /// <summary>Długość opisu przenoszonego z pliku .ics (Google przyjmuje dłuższe, ale okno ma być czytelne).</summary>
@@ -55,6 +57,38 @@ namespace CalendarFlyout.UI
                 SaveButton.IsEnabled = false;
             }
             Loaded += (_, _) => TitleBox.Focus();
+        }
+
+        /// <summary>Zmiana istniejącego wydarzenia Google (tylko gdy GoogleHub.CanEdit). Kalendarza nie da się zmienić.</summary>
+        internal AddEventWindow(GoogleHub google, CalEvent existing, Func<Task> onSaved) : this(google, existing.Start.Date, onSaved)
+        {
+            _editing = existing;
+            Title = "Edytuj wydarzenie";
+            SaveButton.Content = "Zapisz";
+            StatusText.Text = "";
+            SaveButton.IsEnabled = true;
+            var cal = google.WritableCalendars.FirstOrDefault(c => GoogleCalendarSource.IdPrefix + c.Id == existing.CalendarId);
+            if (cal != null) CalendarBox.SelectedItem = cal;
+            CalendarBox.IsEnabled = false;
+
+            TitleBox.Text = existing.Title;
+            LocationBox.Text = existing.Location ?? "";
+            DescriptionBox.Text = existing.Description ?? "";
+            if (!existing.DescriptionEditable)
+            {
+                // opis z formatowaniem albo za długi: zapis z okna by go zubożył, więc tylko do odczytu
+                DescriptionBox.IsReadOnly = true;
+                DescriptionLabel.Text = "Opis (ma formatowanie; zmienisz go w Google Kalendarzu)";
+            }
+            AllDayBox.IsChecked = existing.AllDay;
+            StartDate.SelectedDate = existing.Start.Date;
+            // CalEvent ma koniec wyłączny; w oknie całodniowe kończą się WŁĄCZNIE
+            EndDate.SelectedDate = existing.AllDay ? (existing.End.Date > existing.Start.Date ? existing.End.Date.AddDays(-1) : existing.Start.Date) : existing.End.Date;
+            if (!existing.AllDay)
+            {
+                StartTime.Text = existing.Start.ToString("H:mm", CultureInfo.InvariantCulture);
+                EndTime.Text = existing.End.ToString("H:mm", CultureInfo.InvariantCulture);
+            }
         }
 
         /// <summary>Pola z pliku .ics; użytkownik je widzi i może poprawić przed zapisem.</summary>
@@ -115,15 +149,20 @@ namespace CalendarFlyout.UI
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                await _google.CreateEventAsync(cal.Id, ev, cts.Token);
-                _lastCalendarId = cal.Id;
+                if (_editing != null) await _google.UpdateEventAsync(_editing, ev, cts.Token);
+                else
+                {
+                    await _google.CreateEventAsync(cal.Id, ev, cts.Token);
+                    _lastCalendarId = cal.Id;
+                }
                 await _onAdded();
                 Close();
             }
             catch (ArgumentException ex) { Fail(ex.Message); }
             catch (GoogleAuthException ex) { Fail(ex.Message); }
             catch (GoogleApiException ex) { Fail("Google: " + ex.Message); }
-            catch (Exception ex) { ErrorLog.Write(ex); Fail("Nie udało się dodać wydarzenia (" + ex.GetType().Name + ")."); }
+            catch (InvalidOperationException ex) when (_editing != null) { Fail(ex.Message); }
+            catch (Exception ex) { ErrorLog.Write(ex); Fail((_editing != null ? "Nie udało się zapisać zmian (" : "Nie udało się dodać wydarzenia (") + ex.GetType().Name + ")."); }
             finally { SaveButton.IsEnabled = true; }
         }
 

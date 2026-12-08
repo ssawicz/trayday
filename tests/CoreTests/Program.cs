@@ -680,6 +680,22 @@ Check("SEC-36: Graph ColorOf odrzuca nie-hex", MicrosoftCalendarClient.ColorOf("
     Check("SEC-37: zapytanie do serwera iCal ma User-Agent bez wersji", seen?.Headers.UserAgent.ToString() == "TrayDay", seen?.Headers.UserAgent.ToString());
 }
 
+// --- link „Otwórz w Google Kalendarzu / Outlooku”
+Check("EventLinks: Google i Outlook przyjęte",
+    EventLinks.NormalizeWebLink("https://www.google.com/calendar/event?eid=abc") != null
+    && EventLinks.NormalizeWebLink("https://calendar.google.com/calendar/u/0/r") != null
+    && EventLinks.NormalizeWebLink("https://outlook.live.com/owa/?itemid=1") != null
+    && EventLinks.NormalizeWebLink("https://OUTLOOK.office.com/calendar/item/1") != null);
+Check("EventLinks: inne adresy odrzucone",
+    EventLinks.NormalizeWebLink("http://www.google.com/calendar/event?eid=abc") == null
+    && EventLinks.NormalizeWebLink("https://www.google.com/url?q=https://evil.example") == null
+    && EventLinks.NormalizeWebLink("https://user@outlook.live.com/owa/") == null
+    && EventLinks.NormalizeWebLink("https://outlook.live.com:8443/owa/") == null
+    && EventLinks.NormalizeWebLink("https://outlook.live.com.evil.example/owa/") == null
+    && EventLinks.NormalizeWebLink("file:///C:/Windows/System32/calc.exe") == null
+    && EventLinks.NormalizeWebLink(null) == null);
+Check("EventLinks: nazwa serwisu", EventLinks.ServiceName("https://outlook.live.com/owa/") == "Outlooku" && EventLinks.ServiceName("https://www.google.com/calendar/event") == "Google Kalendarzu");
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 

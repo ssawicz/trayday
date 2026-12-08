@@ -28,6 +28,8 @@ namespace CalendarFlyout.UI
         public event Action? SettingsRequested;
         public event Action? RefreshRequested;
         public event Action<DateTime>? AddRequested;
+        /// <summary>Kliknięcie wydarzenia w agendzie: okno szczegółów.</summary>
+        public event Action<CalEvent>? EventRequested;
 
         /// <summary>Przycisk „+” widoczny tylko, gdy jest połączony kalendarz Google z prawem zapisu.</summary>
         public void SetCanAdd(bool canAdd) => AddButton.Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed;
@@ -319,6 +321,17 @@ namespace CalendarFlyout.UI
             row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
             if (!e.AllDay && e.End <= DateTime.Now && e.End > e.Start) row.Opacity = 0.55;
+
+            // kliknięcie (albo Enter/spacja) otwiera szczegóły; „Dołącz” obsługuje kliknięcie sam (Handled)
+            row.Cursor = Cursors.Hand;
+            row.Focusable = true;
+            row.FocusVisualStyle = null;
+            AutomationProperties.SetName(row, e.Title + ", " + TimeLabel(e, day));
+            AutomationProperties.SetHelpText(row, "Szczegóły wydarzenia");
+            row.GotKeyboardFocus += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            row.LostKeyboardFocus += (_, _) => { if (!row.IsMouseOver) row.Background = Brushes.Transparent; };
+            row.MouseLeftButtonUp += (_, a) => { if (!a.Handled) { a.Handled = true; ShowDetails(e); } };
+            row.KeyDown += (_, a) => { if (a.Key is Key.Enter or Key.Space) { a.Handled = true; ShowDetails(e); } };
             if (!string.IsNullOrWhiteSpace(e.Description))
             {
                 var desc = e.Description.Length > 600 ? e.Description[..600] + "…" : e.Description;
@@ -367,6 +380,12 @@ namespace CalendarFlyout.UI
             var day = _selected.Date;
             HideFlyout();
             AddRequested?.Invoke(day);
+        }
+
+        private void ShowDetails(CalEvent e)
+        {
+            HideFlyout();
+            EventRequested?.Invoke(e);
         }
 
         private void Settings_Click(object sender, RoutedEventArgs e)

@@ -29,6 +29,8 @@ namespace CalendarFlyout.Core
     public sealed class MicrosoftCalendarClient
     {
         internal const string Base = "https://graph.microsoft.com/v1.0";
+        /// <summary>Najdłuższy przechowywany opis: treść zaproszeń Teams bywa długa, a trafia do szyfrowanej pamięci podręcznej.</summary>
+        internal const int MaxDescription = 8000;
         public const string DefaultColor = "#0078D4";
         private readonly MicrosoftAuth _auth;
         private readonly HttpClient _http;
@@ -73,7 +75,7 @@ namespace CalendarFlyout.Core
                           "?startDateTime=" + Uri.EscapeDataString(Utc(from)) +
                           "&endDateTime=" + Uri.EscapeDataString(Utc(to)) +
                           "&$top=250" +
-                          "&$select=" + Uri.EscapeDataString("id,subject,start,end,isAllDay,isCancelled,location,bodyPreview,onlineMeeting,onlineMeetingUrl");
+                          "&$select=" + Uri.EscapeDataString("id,subject,start,end,isAllDay,isCancelled,location,bodyPreview,body,onlineMeeting,onlineMeetingUrl,webLink,type");
             for (int pages = 0; url != null && pages < 20; pages++)
             {
                 using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
@@ -95,6 +97,8 @@ namespace CalendarFlyout.Core
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await _auth.GetAccessTokenAsync(ct).ConfigureAwait(false));
                 // wszystkie czasy w UTC; zamiana na czas lokalny komputera po naszej stronie
                 req.Headers.TryAddWithoutValidation("Prefer", "outlook.timezone=\"UTC\"");
+                // treść wydarzenia jako zwykły tekst (bez HTML-a z zaproszeń Outlooka)
+                req.Headers.TryAddWithoutValidation("Prefer", "outlook.body-content-type=\"text\"");
                 using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
                 if (resp.IsSuccessStatusCode)
                 {
@@ -162,11 +166,16 @@ namespace CalendarFlyout.Core
             if (it.TryGetProperty("location", out var loc) && loc.ValueKind == JsonValueKind.Object) location = Str(loc, "displayName");
             if (string.IsNullOrWhiteSpace(location)) location = null;
             var preview = Str(it, "bodyPreview");
+            // pełna treść (tekst dzięki nagłówkowi Prefer); bodyPreview, gdy jej brak albo przyszła jako HTML
+            string? body = null;
+            if (it.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.Object)
+                body = Str(b, "contentType") == "html" ? LinkExtractor.StripHtml(Str(b, "content")) : Str(b, "content");
+            var text = string.IsNullOrWhiteSpace(body) ? preview : body;
 
             var title = TextSanitizer.Clean(Str(it, "subject"), singleLine: true);
             // link z pól usługi (spotkanie Teams) ma pierwszeństwo przed linkiem z tekstu organizatora
             var trusted = LinkExtractor.FindJoinUrl(joinUrl, Str(it, "onlineMeetingUrl"));
-            var fromText = trusted == null ? LinkExtractor.FindJoinUrl(location, preview) : null;
+            var fromText = trusted == null ? LinkExtractor.FindJoinUrl(location, text) : null;
             return new CalEvent
             {
                 Title = string.IsNullOrWhiteSpace(title) ? "(bez tytułu)" : title,
@@ -174,10 +183,12 @@ namespace CalendarFlyout.Core
                 End = end,
                 AllDay = allDay,
                 Location = TextSanitizer.Clean(location, singleLine: true),
-                Description = string.IsNullOrWhiteSpace(preview) ? null : TextSanitizer.Clean(preview, singleLine: false),
+                Description = string.IsNullOrWhiteSpace(text) ? null : TextSanitizer.Clean(text.Trim(), singleLine: false, max: MaxDescription),
                 JoinUrl = trusted ?? fromText,
                 JoinUrlFromText = fromText != null,
                 Uid = Str(it, "id"),
+                WebLink = EventLinks.NormalizeWebLink(Str(it, "webLink")),
+                Recurring = Str(it, "type") is "occurrence" or "exception",
             };
         }
 

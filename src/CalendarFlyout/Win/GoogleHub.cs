@@ -162,6 +162,28 @@ namespace CalendarFlyout.Win
         public Task CreateEventAsync(string calendarId, NewEvent e, CancellationToken ct) => Client.CreateEventAsync(calendarId, e, ct);
 
         /// <summary>
+        /// Wydarzenie z połączonego konta Google, w kalendarzu z prawem zapisu, którego ten kalendarz jest organizatorem.
+        /// Zaproszeń od innych nie zmieniamy (Google i tak zapisałby zmianę tylko w kopii uczestnika).
+        /// </summary>
+        public bool CanEdit(CalEvent e) => IsConnected && !string.IsNullOrEmpty(e.Uid) && e.IsOrganizer && CalendarOf(e) != null;
+
+        public Task UpdateEventAsync(CalEvent original, NewEvent edited, CancellationToken ct)
+        {
+            var cal = CalendarOf(original) ?? throw new InvalidOperationException("Kalendarz nie jest już dostępny do zapisu.");
+            var patch = GoogleCalendarClient.BuildPatch(original, edited);
+            return Client.UpdateEventAsync(cal.Id, original.Uid!, patch, original.HasGuests, ct);
+        }
+
+        public Task DeleteEventAsync(CalEvent e, CancellationToken ct)
+        {
+            var cal = CalendarOf(e) ?? throw new InvalidOperationException("Kalendarz nie jest już dostępny do zapisu.");
+            return Client.DeleteEventAsync(cal.Id, e.Uid!, e.HasGuests, ct);
+        }
+
+        private GoogleCalendarSelection? CalendarOf(CalEvent e) =>
+            WritableCalendars.FirstOrDefault(c => GoogleCalendarSource.IdPrefix + c.Id == e.CalendarId);
+
+        /// <summary>
         /// Unieważnia token w Google i usuwa go lokalnie razem z cache. Dane klienta OAuth zostają.
         /// Zwraca false, gdy Google nie potwierdził unieważnienia (brak sieci, błąd serwera); dane lokalne są usuwane zawsze.
         /// </summary>

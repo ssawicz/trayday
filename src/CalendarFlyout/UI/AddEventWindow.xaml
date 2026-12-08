@@ -51,7 +51,7 @@
         <TextBlock Style="{StaticResource FieldLabel}" Text="Miejsce (opcjonalnie)" />
         <TextBox x:Name="LocationBox" />
 
-        <TextBlock Style="{StaticResource FieldLabel}" Text="Opis (opcjonalnie)" />
+        <TextBlock x:Name="DescriptionLabel" Style="{StaticResource FieldLabel}" Text="Opis (opcjonalnie)" TextWrapping="Wrap" />
         <TextBox x:Name="DescriptionBox" Height="72" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                  VerticalContentAlignment="Top" />
 

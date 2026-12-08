@@ -97,7 +97,7 @@ namespace CalendarFlyout.Core
                           "?singleEvents=true&orderBy=startTime&maxResults=2500" +
                           "&timeMin=" + Uri.EscapeDataString(Rfc3339(from)) +
                           "&timeMax=" + Uri.EscapeDataString(Rfc3339(to)) +
-                          "&fields=" + Uri.EscapeDataString("items(id,status,summary,location,description,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri))),nextPageToken") +
+                          "&fields=" + Uri.EscapeDataString("items(id,status,summary,location,description,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),htmlLink,recurringEventId,organizer(self),attendees(self)),nextPageToken") +
                           (page != null ? "&pageToken=" + Uri.EscapeDataString(page) : "");
                 using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
                 // jedno nietypowe wydarzenie nie może zatrzymać synchronizacji całego kalendarza
@@ -122,18 +122,7 @@ namespace CalendarFlyout.Core
             };
             if (!string.IsNullOrWhiteSpace(e.Location)) body["location"] = e.Location.Trim();
             if (!string.IsNullOrWhiteSpace(e.Description)) body["description"] = e.Description.Trim();
-            if (e.AllDay)
-            {
-                if (e.End.Date < e.Start.Date) throw new ArgumentException("Data końca jest wcześniejsza niż początek.");
-                body["start"] = new Dictionary<string, string> { ["date"] = e.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
-                body["end"] = new Dictionary<string, string> { ["date"] = e.End.Date.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
-            }
-            else
-            {
-                if (e.End <= e.Start) throw new ArgumentException("Koniec musi być po początku.");
-                body["start"] = new Dictionary<string, string> { ["dateTime"] = Rfc3339(e.Start) };
-                body["end"] = new Dictionary<string, string> { ["dateTime"] = Rfc3339(e.End) };
-            }
+            AddTimes(body, e, forPatch: false);
 
             var url = Base + "/calendars/" + Uri.EscapeDataString(calendarId) + "/events";
             var json = JsonSerializer.Serialize(body);
@@ -141,6 +130,102 @@ namespace CalendarFlyout.Core
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json"),
             }, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Zmienia jedno wydarzenie (albo jedno wystąpienie cyklicznego) metodą PATCH. <paramref name="patch"/> z BuildPatch:
+        /// tylko zmienione pola, więc niezmieniony opis z HTML-em albo dłuższy niż okno edycji nie jest nadpisywany.
+        /// Gdy wydarzenie ma gości, Google wysyła im powiadomienie (sendUpdates=all), jak przy zmianie w przeglądarce.
+        /// </summary>
+        public async Task UpdateEventAsync(string calendarId, string eventId, Dictionary<string, object?> patch, bool notifyGuests, CancellationToken ct)
+        {
+            if (string.IsNullOrEmpty(eventId)) throw new ArgumentException("Brak identyfikatora wydarzenia.");
+            if (patch.Count == 0) return;
+            var json = JsonSerializer.Serialize(patch);
+            using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Patch, EventUrl(calendarId, eventId, notifyGuests))
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            }, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>Usuwa wydarzenie albo jedno wystąpienie cyklicznego. Już usunięte (404/410) liczy się jako sukces.</summary>
+        public async Task DeleteEventAsync(string calendarId, string eventId, bool notifyGuests, CancellationToken ct)
+        {
+            if (string.IsNullOrEmpty(eventId)) throw new ArgumentException("Brak identyfikatora wydarzenia.");
+            try
+            {
+                using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, EventUrl(calendarId, eventId, notifyGuests)), ct).ConfigureAwait(false);
+            }
+            catch (GoogleApiException ex) when (ex.Status is 404 or 410) { }
+        }
+
+        private static string EventUrl(string calendarId, string eventId, bool notifyGuests) =>
+            Base + "/calendars/" + Uri.EscapeDataString(calendarId) + "/events/" + Uri.EscapeDataString(eventId) +
+            "?sendUpdates=" + (notifyGuests ? "all" : "none");
+
+        /// <summary>
+        /// Pola do PATCH: tylko te, które użytkownik zmienił względem <paramref name="original"/>. Opis trafia do niego
+        /// tylko, gdy original.DescriptionEditable (inaczej okno pokazuje go tylko do odczytu).
+        /// </summary>
+        internal static Dictionary<string, object?> BuildPatch(CalEvent original, NewEvent edited)
+        {
+            if (string.IsNullOrWhiteSpace(edited.Title)) throw new ArgumentException("Podaj tytuł.");
+            var patch = new Dictionary<string, object?>();
+
+            var title = edited.Title.Trim();
+            if (title != original.Title) patch["summary"] = title;
+            var location = (edited.Location ?? "").Trim();
+            if (location != (original.Location ?? "")) patch["location"] = location;
+            if (original.DescriptionEditable)
+            {
+                var description = Plain(edited.Description);
+                if (description != Plain(original.Description)) patch["description"] = description;
+            }
+
+            // NewEvent ma koniec całodniowych WŁĄCZNIE, CalEvent wyłącznie
+            var originalEnd = original.AllDay ? original.End.Date.AddDays(-1) : original.End;
+            bool timesChanged = edited.AllDay != original.AllDay
+                || (edited.AllDay ? edited.Start.Date != original.Start.Date || edited.End.Date != originalEnd.Date
+                                  : edited.Start != original.Start || edited.End != originalEnd);
+            if (timesChanged) AddTimes(patch, edited, forPatch: true);
+            return patch;
+        }
+
+        /// <summary>Tekst z okna (CRLF) i z serwisu (LF) w jednej postaci do porównania.</summary>
+        private static string Plain(string? s) => (s ?? "").Replace("\r\n", "\n").Trim();
+
+        /// <summary>
+        /// Pola start/end. PATCH scala obiekty, więc przy zmianie całodniowe ↔ z godziną drugie pole jest jawnie
+        /// zerowane (inaczej Google dostaje jednocześnie date i dateTime i odrzuca zmianę).
+        /// </summary>
+        private static void AddTimes(Dictionary<string, object?> body, NewEvent e, bool forPatch)
+        {
+            if (e.AllDay)
+            {
+                if (e.End.Date < e.Start.Date) throw new ArgumentException("Data końca jest wcześniejsza niż początek.");
+                body["start"] = DateField(e.Start.Date, forPatch);
+                body["end"] = DateField(e.End.Date.AddDays(1), forPatch);
+            }
+            else
+            {
+                if (e.End <= e.Start) throw new ArgumentException("Koniec musi być po początku.");
+                body["start"] = DateTimeField(e.Start, forPatch);
+                body["end"] = DateTimeField(e.End, forPatch);
+            }
+        }
+
+        private static Dictionary<string, string?> DateField(DateTime d, bool forPatch)
+        {
+            var f = new Dictionary<string, string?> { ["date"] = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
+            if (forPatch) { f["dateTime"] = null; f["timeZone"] = null; }
+            return f;
+        }
+
+        private static Dictionary<string, string?> DateTimeField(DateTime local, bool forPatch)
+        {
+            var f = new Dictionary<string, string?> { ["dateTime"] = Rfc3339(local) };
+            if (forPatch) f["date"] = null;
+            return f;
         }
 
         // ------------------------------------------------------------------ HTTP
@@ -222,6 +307,12 @@ namespace CalendarFlyout.Core
             // Meet i konferencja z pól usługi mają pierwszeństwo przed linkiem z tekstu organizatora
             var trusted = LinkExtractor.FindJoinUrl(Str(it, "hangoutLink"), video);
             var fromText = trusted == null ? LinkExtractor.FindJoinUrl(location, description) : null;
+            var cleanDescription = TextSanitizer.Clean(LinkExtractor.StripHtml(description), singleLine: false);
+
+            // organizer.self: wydarzenie należy do tego kalendarza (nie jest kopią zaproszenia od kogoś innego)
+            bool isOrganizer = it.TryGetProperty("organizer", out var org) && org.ValueKind == JsonValueKind.Object && Bool(org, "self");
+            bool hasGuests = it.TryGetProperty("attendees", out var att) && att.ValueKind == JsonValueKind.Array
+                             && att.EnumerateArray().Any(a => a.ValueKind == JsonValueKind.Object && !Bool(a, "self"));
             return new CalEvent
             {
                 Title = string.IsNullOrWhiteSpace(title) ? "(bez tytułu)" : title,
@@ -229,10 +320,16 @@ namespace CalendarFlyout.Core
                 End = end,
                 AllDay = allDay,
                 Location = TextSanitizer.Clean(location, singleLine: true),
-                Description = TextSanitizer.Clean(LinkExtractor.StripHtml(description), singleLine: false),
+                Description = cleanDescription,
                 JoinUrl = trusted ?? fromText,
                 JoinUrlFromText = fromText != null,
                 Uid = Str(it, "id"),
+                WebLink = EventLinks.NormalizeWebLink(Str(it, "htmlLink")),
+                Recurring = Str(it, "recurringEventId") != null,
+                IsOrganizer = isOrganizer,
+                HasGuests = hasGuests,
+                // edytowalny tylko opis, który po oczyszczeniu jest taki sam jak w Google (bez HTML-a, znaków sterujących, przycięcia)
+                DescriptionEditable = string.IsNullOrWhiteSpace(description) || description.Replace("\r\n", "\n").Trim() == cleanDescription,
             };
         }
 
@@ -273,6 +370,9 @@ namespace CalendarFlyout.Core
         private readonly ITextCache _cache;
         private readonly Func<bool> _isCurrent;
 
+        /// <summary>Przedrostek Id źródła (i CalEvent.CalendarId) dla kalendarzy Google.</summary>
+        public const string IdPrefix = "g:";
+
         public string Id { get; }
         public string Name { get; }
         public string Color { get; }
@@ -282,7 +382,7 @@ namespace CalendarFlyout.Core
         public GoogleCalendarSource(string calendarId, string name, string color, GoogleCalendarClient client, ITextCache cache, Func<bool>? isCurrent = null)
         {
             _calendarId = calendarId;
-            Id = "g:" + calendarId;
+            Id = IdPrefix + calendarId;
             Name = name;
             Color = color;
             _client = client;

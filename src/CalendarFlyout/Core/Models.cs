@@ -21,6 +21,17 @@ namespace CalendarFlyout.Core
         public bool JoinUrlFromText { get; init; }
         public string? Uid { get; init; }
 
+        /// <summary>Strona wydarzenia w serwisie (Google Kalendarz, Outlook w przeglądarce). Otwierana tylko po EventLinks.NormalizeWebLink.</summary>
+        public string? WebLink { get; init; }
+        /// <summary>Wystąpienie wydarzenia cyklicznego: zmiana i usunięcie dotyczą tylko tego wystąpienia.</summary>
+        public bool Recurring { get; init; }
+        /// <summary>Wydarzenie należy do tego kalendarza (Google: organizer.self). Tylko takie program pozwala zmienić.</summary>
+        public bool IsOrganizer { get; init; }
+        /// <summary>Wydarzenie ma gości: zmiana i usunięcie wysyłają im powiadomienie.</summary>
+        public bool HasGuests { get; init; }
+        /// <summary>Opis to zwykły tekst bez strat (bez HTML, nieprzycięty, nieoczyszczony), więc można go zmienić i zapisać z powrotem.</summary>
+        public bool DescriptionEditable { get; init; }
+
         public string CalendarId { get; set; } = "";
         public string CalendarName { get; set; } = "";
         public string Color { get; set; } = "#039BE5";
