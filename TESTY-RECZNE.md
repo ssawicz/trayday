@@ -67,6 +67,19 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Okno ustawień: nawigacja po lewej przełącza strony; „O programie” z menu ikony otwiera od razu tę stronę; Esc zamyka okno.
 - [ ] „Sprawdź teraz” na stronie „O programie” pokazuje, że wersja jest najnowsza, albo otwiera stronę wydania.
 - [ ] Wszystkie strony w motywie jasnym i ciemnym oraz przy skali 100% i 150%: nic nie jest ucięte, tekst się zawija.
+- [ ] Okno „Nowe wydarzenie” (przycisk + w panelu): „Anuluj” i klawisz Esc zamykają okno bez zapisu.
+
+## Pliki .ics
+
+- [ ] Po instalacji prawy przycisk na pliku `.ics` → „Otwórz za pomocą” pokazuje TrayDay z ikoną programu. Domyślny program dla `.ics` (np. Outlook) się nie zmienił.
+- [ ] Zaproszenie Teams albo Google Meet zapisane z e-maila jako `.ics`, otwarte przez TrayDay przy działającym programie: jedno okno podglądu, bez drugiej ikony w zasobniku. Widać tytuł, termin w czasie lokalnym, miejsce, „Spotkanie online: <host>” i dopisek o zaproszeniu.
+- [ ] To samo przy zamkniętym TrayDay: program startuje i od razu pokazuje podgląd.
+- [ ] Z połączonym Google: „Dodaj do Google…” otwiera okno „Dodaj wydarzenie z pliku .ics” z wypełnionym tytułem, datami, godzinami, miejscem i opisem. „Dodaj” tworzy wydarzenie, „Anuluj” nic nie zapisuje.
+- [ ] Bez konta Google: podgląd nie ma przycisku dodawania, a na dole jest podpowiedź o połączeniu konta.
+- [ ] Plik z odwołaniem (METHOD:CANCEL) pokazuje dopisek „Odwołane.” i nie ma przycisku dodawania. Wydarzenie cykliczne ma dopisek o pierwszym wystąpieniu.
+- [ ] Menu ikony → „Otwórz plik .ics…”: okno wyboru pokazuje tylko pliki `.ics`; wybrany plik otwiera podgląd.
+- [ ] Plik `.ics`, który nie jest kalendarzem (np. przemianowany `.txt`), i plik z udziału sieciowego `\\serwer\udział\a.ics` dają komunikat „Nie można otworzyć pliku .ics: …”, bez okna podglądu.
+- [ ] Po odinstalowaniu TrayDay znika z „Otwórz za pomocą”, a w `HKCU\Software\Classes` nie ma kluczy `TrayDay.ics` ani `Applications\CalendarFlyout.exe`.
 
 ## Konto Microsoft
 

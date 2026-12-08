@@ -450,7 +450,7 @@ namespace CalendarFlyout.Core
 
         private static long Key(DateTime local) => local.Ticks / TimeSpan.TicksPerMinute;
 
-        private static DateTime ComputeEnd(IcsEvent ev, DateTime startLocal)
+        internal static DateTime ComputeEnd(IcsEvent ev, DateTime startLocal)
         {
             if (ev.End is { } e)
             {

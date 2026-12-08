@@ -473,6 +473,72 @@ Check("SEC-15: połączenie bez filtra (adres lokalny) nie wraca do puli", close
 }
 IcsCalendarSource.ResolveHost = baseResolve;
 
+// Otwieranie pliku .ics: podgląd, METHOD, cykliczne, odwołane, limity i ścieżki
+{
+    string Wrap(string body, string method = "") =>
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + (method != "" ? "METHOD:" + method + "\r\n" : "") + body + "END:VCALENDAR\r\n";
+    const string invite =
+        "BEGIN:VEVENT\r\nUID:inv1\r\nSUMMARY:Przegląd projektu\r\nDTSTART:20261215T090000Z\r\nDTEND:20261215T100000Z\r\n" +
+        "LOCATION:Sala 2\r\nDESCRIPTION:Dołącz: https://teams.microsoft.com/l/meetup-join/abc\r\nEND:VEVENT\r\n";
+    var fp1 = IcsFile.FromText(Wrap(invite, "REQUEST"));
+    var fi1 = fp1.Items.Single();
+    Check("ICS-plik: zaproszenie REQUEST z tytułem, miejscem i linkiem", fp1.Method == "REQUEST" && fi1.Title == "Przegląd projektu" && fi1.Location == "Sala 2"
+        && fi1.JoinUrl != null && !fi1.Cancelled && !fi1.Recurring && fi1.End - fi1.Start == TimeSpan.FromHours(1), $"{fp1.Method} {fi1.Title} {fi1.JoinUrl}");
+    var fne = fi1.ToNewEvent();
+    Check("ICS-plik: ToNewEvent przenosi czas lokalny, miejsce i opis", fne.Start == fi1.Start && fne.End == fi1.End && !fne.AllDay && fne.Location == "Sala 2" && fne.Description!.Contains("teams"));
+
+    var fp2 = IcsFile.FromText(Wrap(invite, "CANCEL"));
+    Check("ICS-plik: METHOD:CANCEL oznacza wydarzenia jako odwołane", fp2.Items.Single().Cancelled && IcsFile.MethodText(fp2.Method) != null);
+    var fp2b = IcsFile.FromText(Wrap(invite.Replace("LOCATION:", "STATUS:CANCELLED\r\nLOCATION:")));
+    Check("ICS-plik: STATUS:CANCELLED oznacza odwołane", fp2b.Items.Single().Cancelled && fp2b.Method == null);
+
+    var fp3 = IcsFile.FromText(Wrap(
+        "BEGIN:VEVENT\r\nUID:r1\r\nSUMMARY:Stand-up\r\nDTSTART:20261214T080000Z\r\nDURATION:PT15M\r\nRRULE:FREQ=DAILY;COUNT=5\r\nEND:VEVENT\r\n" +
+        "BEGIN:VEVENT\r\nUID:r1\r\nRECURRENCE-ID:20261216T080000Z\r\nSUMMARY:Stand-up (przesunięty)\r\nDTSTART:20261216T090000Z\r\nDURATION:PT15M\r\nEND:VEVENT\r\n"));
+    Check("ICS-plik: cykliczne i zmiana jednego wystąpienia rozpoznane", fp3.Items.Count == 2 && fp3.Items[0].Recurring && fp3.Items[1].SingleOccurrenceChange && !fp3.Items[1].Recurring,
+        string.Join(",", fp3.Items.Select(i => $"{i.Title}:{i.Recurring}/{i.SingleOccurrenceChange}")));
+
+    var fp4 = IcsFile.FromText(Wrap("BEGIN:VEVENT\r\nUID:d1\r\nSUMMARY:Urlop\r\nDTSTART;VALUE=DATE:20261222\r\nDTEND;VALUE=DATE:20261224\r\nEND:VEVENT\r\n"));
+    var fad = fp4.Items.Single().ToNewEvent();
+    Check("ICS-plik: całodniowe 22–23.12 (DTEND wyłączny) -> NewEvent z końcem włącznie", fad.AllDay && fad.Start == new DateTime(2026, 12, 22) && fad.End == new DateTime(2026, 12, 23), $"{fad.Start:d}-{fad.End:d}");
+
+    var fmany = new System.Text.StringBuilder();
+    for (int k = 0; k < 60; k++) fmany.Append($"BEGIN:VEVENT\r\nUID:m{k}\r\nSUMMARY:E{k}\r\nDTSTART:20270101T{(k % 24):00}0000Z\r\nEND:VEVENT\r\n");
+    var fp5 = IcsFile.FromText(Wrap(fmany.ToString()));
+    Check("ICS-plik: podgląd najwyżej 50 z 60 wydarzeń", fp5.Items.Count == IcsFile.MaxPreviewItems && fp5.TotalEvents == 60, $"{fp5.Items.Count}/{fp5.TotalEvents}");
+
+    string? ferr1 = null;
+    try { IcsFile.FromText("<html>nie kalendarz</html>"); } catch (SourceException ex) { ferr1 = ex.Message; }
+    Check("ICS-plik: treść bez BEGIN:VCALENDAR odrzucona", ferr1 == "to nie jest plik iCal", ferr1);
+    var fp6 = IcsFile.FromText(Wrap("BEGIN:VEVENT\r\nUID:x\r\nSUMMARY:Zły\u202Etytuł\r\nDTSTART:20261215T090000Z\r\nEND:VEVENT\r\n", "request;x=1"));
+    Check("ICS-plik: tytuł oczyszczony, METHOD z parametrem nieprzyjęty", fp6.Items.Single().Title == "Złytytuł" && fp6.Method == null, $"{fp6.Items.Single().Title} {fp6.Method}");
+
+    var fdir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "trayday-ics-" + Guid.NewGuid().ToString("N"));
+    System.IO.Directory.CreateDirectory(fdir);
+    try
+    {
+        var fgood = System.IO.Path.Combine(fdir, "zaproszenie.ICS");
+        System.IO.File.WriteAllText(fgood, Wrap(invite, "REQUEST"));
+        Check("ICS-plik: lokalny plik .ics (wielkie litery rozszerzenia) przyjęty i wczytany",
+            IcsFile.TryValidatePath("\"" + fgood + "\"", out var ffull, out _) && IcsFile.Load(ffull).Items.Count == 1);
+        var ftxt = System.IO.Path.Combine(fdir, "zaproszenie.txt");
+        System.IO.File.WriteAllText(ftxt, Wrap(invite));
+        Check("ICS-plik: inne rozszerzenie odrzucone", !IcsFile.TryValidatePath(ftxt, out _, out var fe1) && fe1 == "to nie jest plik .ics", fe1);
+        Check("ICS-plik: ścieżka UNC odrzucona", !IcsFile.TryValidatePath(@"\\serwer\udzial\a.ics", out _, out var fe2) && fe2.Contains("dysku"), fe2);
+        Check("ICS-plik: ścieżka urządzenia \\\\?\\ odrzucona", !IcsFile.TryValidatePath(@"\\?\" + fgood, out _, out _));
+        Check("ICS-plik: ścieżka względna odrzucona", !IcsFile.TryValidatePath(@"zaproszenie.ics", out _, out _));
+        Check("ICS-plik: nieistniejący plik odrzucony", !IcsFile.TryValidatePath(System.IO.Path.Combine(fdir, "brak.ics"), out _, out var fe3) && fe3 == "plik nie istnieje", fe3);
+        Check("ICS-plik: folder z nazwą .ics odrzucony", System.IO.Directory.CreateDirectory(System.IO.Path.Combine(fdir, "folder.ics")) != null && !IcsFile.TryValidatePath(System.IO.Path.Combine(fdir, "folder.ics"), out _, out _));
+        Check("ICS-plik: znak NUL w ścieżce odrzucony", !IcsFile.TryValidatePath(fgood + "\0.ics", out _, out _));
+        var fbig = System.IO.Path.Combine(fdir, "duzy.ics");
+        System.IO.File.WriteAllText(fbig, "BEGIN:VCALENDAR\r\n" + new string('X', IcsFile.MaxChars + 10));
+        string? fe4 = null;
+        try { IcsFile.Load(fbig); } catch (SourceException ex) { fe4 = ex.Message; }
+        Check("ICS-plik: plik ponad limit znaków -> plik za duży", fe4 == "plik za duży", fe4);
+    }
+    finally { try { System.IO.Directory.Delete(fdir, true); } catch { } }
+}
+
 // SEC-16: wczesne sprawdzenie nagłówka i limit rozmiaru
 var htmlStream = new CountingStream(System.Text.Encoding.ASCII.GetBytes("<html>" + new string('x', 10 * 1024 * 1024)));
 var (e5, _) = await LoadVia("https://203.0.113.10/cal.ics", u => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(htmlStream) });

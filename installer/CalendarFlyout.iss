@@ -49,6 +49,8 @@ WizardImageFile=
 WizardImageFileDynamicDark=
 CloseApplications=no
 ShowLanguageDialog=no
+; Eksplorator odświeża listę „Otwórz za pomocą” po dodaniu i usunięciu wpisów .ics niżej.
+ChangesAssociations=yes
 
 [Languages]
 Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
@@ -77,6 +79,16 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Registry]
 ; Ten sam wpis, który ustawia program w Ustawieniach (AutoStart w Win\Native.cs).
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "CalendarFlyout"; ValueData: """{app}\{#AppExe}"""; Tasks: autostart
+
+; Pliki .ics: TrayDay jako jedna z opcji „Otwórz za pomocą”, tylko dla bieżącego konta. Domyślny program dla .ics
+; (np. Outlook) się nie zmienia: bez wartości domyślnej klucza .ics, tylko OpenWithProgids.
+Root: HKCU; Subkey: "Software\Classes\.ics\OpenWithProgids"; ValueType: string; ValueName: "TrayDay.ics"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\TrayDay.ics"; ValueType: string; ValueName: ""; ValueData: "Kalendarz iCal"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\TrayDay.ics\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"
+Root: HKCU; Subkey: "Software\Classes\TrayDay.ics\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --open ""%1"""
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".ics"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --open ""%1"""
 
 [Run]
 ; Nie uruchamiamy programu z instalatora działającego jako administrator: dostałby pełny token (SEC-23).
