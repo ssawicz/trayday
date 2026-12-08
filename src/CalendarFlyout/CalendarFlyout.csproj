@@ -9,6 +9,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <!-- Application.ThemeMode (motyw Fluent z Windows 11) jest w .NET 10 oznaczony jako eksperymentalny -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- WFO0003 radzi przenieść ustawienia DPI z manifestu do Application.SetHighDpiMode; dotyczy aplikacji WinForms.
+         Okna są tu w WPF, który bierze DPI (PerMonitorV2) z manifestu, a WinForms służy tylko do ikony w zasobniku. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <Nullable>enable</Nullable>
     <AssemblyName>CalendarFlyout</AssemblyName>
     <RootNamespace>CalendarFlyout</RootNamespace>
