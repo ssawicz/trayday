@@ -1,0 +1,31 @@
+name: kontrola-dotnet
+# Raz w tygodniu sprawdza, czy po ostatnim wydaniu TrayDay wyszła łatka bezpieczeństwa runtime .NET (SEC-30).
+# Instalator zawiera runtime z SDK przypiętego w global.json, więc taka łatka trafia do użytkowników dopiero
+# z nowym wydaniem. Gdy jest, workflow zakłada zgłoszenie (issue) z listą CVE i krokami wydania poprawkowego.
+# Logika i opis: .github/scripts/dotnet_patch_check.py. Akcje są przypięte do pełnych SHA, tak samo jak w ci.yml.
+on:
+  schedule:
+    # środa rano (UTC): dzień po zwykłym terminie łatek Microsoftu (drugi wtorek miesiąca)
+    - cron: "23 6 * * 3"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: kontrola-dotnet
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # odczyt wydań i global.json w tagu, założenie zgłoszenia
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Łatki bezpieczeństwa .NET po ostatnim wydaniu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/dotnet_patch_check.py
