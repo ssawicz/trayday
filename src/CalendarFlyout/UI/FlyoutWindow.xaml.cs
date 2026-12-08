@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -28,8 +29,13 @@ namespace CalendarFlyout.UI
         public event Action? SettingsRequested;
         public event Action? RefreshRequested;
         public event Action<DateTime>? AddRequested;
-        /// <summary>Kliknięcie wydarzenia w agendzie: okno szczegółów.</summary>
+        /// <summary>Kliknięcie wydarzenia w agendzie: panel szczegółów obok kalendarza.</summary>
         public event Action<CalEvent>? EventRequested;
+        /// <summary>Panel został schowany (Esc, kliknięcie obok, ikona w zasobniku).</summary>
+        public event Action? Hidden;
+
+        /// <summary>Panel szczegółów obok kalendarza: przejście do niego (albo do jego okien) nie chowa kalendarza.</summary>
+        public Window? Companion { get; set; }
 
         /// <summary>Przycisk „+” widoczny tylko, gdy jest połączony kalendarz Google z prawem zapisu.</summary>
         public void SetCanAdd(bool canAdd) => AddButton.Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed;
@@ -47,7 +53,8 @@ namespace CalendarFlyout.UI
             _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _clock.Tick += (_, _) => UpdateClock();
 
-            Deactivated += (_, _) => HideFlyout();
+            // sprawdzenie po zakończeniu zmiany aktywnego okna: fokus mógł przejść do panelu szczegółów
+            Deactivated += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(HideUnlessActiveWithin));
             PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) HideFlyout(); };
             SizeChanged += (_, _) => PositionNearTray();
             _svc.Updated += () => Dispatcher.BeginInvoke(new Action(() => { if (IsVisible) Render(); }));
@@ -82,6 +89,17 @@ namespace CalendarFlyout.UI
             _clock.Stop();
             Hide();
             _lastHidden = DateTime.Now;
+            Hidden?.Invoke();
+        }
+
+        /// <summary>Chowa panel, chyba że na pierwszym planie jest on sam, panel szczegółów albo ich okno (np. pytanie „Usunąć?”).</summary>
+        public void HideUnlessActiveWithin()
+        {
+            if (!IsVisible) return;
+            var roots = Companion is { } c
+                ? new[] { new WindowInteropHelper(this).Handle, new WindowInteropHelper(c).Handle }
+                : new[] { new WindowInteropHelper(this).Handle };
+            if (!Win.NativeMethods.ForegroundIsWithin(roots)) HideFlyout();
         }
 
         public void Toggle()
@@ -322,7 +340,7 @@ namespace CalendarFlyout.UI
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
             if (!e.AllDay && e.End <= DateTime.Now && e.End > e.Start) row.Opacity = 0.55;
 
-            // kliknięcie (albo Enter/spacja) otwiera szczegóły; „Dołącz” obsługuje kliknięcie sam (Handled)
+            // kliknięcie (albo Enter/spacja) otwiera panel szczegółów obok; „Dołącz” obsługuje kliknięcie sam (Handled)
             row.Cursor = Cursors.Hand;
             row.Focusable = true;
             row.FocusVisualStyle = null;
@@ -382,11 +400,7 @@ namespace CalendarFlyout.UI
             AddRequested?.Invoke(day);
         }
 
-        private void ShowDetails(CalEvent e)
-        {
-            HideFlyout();
-            EventRequested?.Invoke(e);
-        }
+        private void ShowDetails(CalEvent e) => EventRequested?.Invoke(e);
 
         private void Settings_Click(object sender, RoutedEventArgs e)
         {

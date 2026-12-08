@@ -126,6 +126,7 @@ namespace CalendarFlyout
             _flyout.RefreshRequested += () => _ = RefreshAsync();
             _flyout.AddRequested += OpenAddEvent;
             _flyout.EventRequested += OpenEventDetails;
+            _flyout.Hidden += () => _detailsWindow?.Close(); // panel szczegółów znika razem z kalendarzem
             _flyout.SetCanAdd(_google.IsConnected && _google.WritableCalendars.Count > 0);
             new WindowInteropHelper(_flyout).EnsureHandle();
 
@@ -323,19 +324,32 @@ namespace CalendarFlyout
             _addWindow.Activate();
         }
 
-        /// <summary>Jedno okno szczegółów naraz: kliknięcie innego wydarzenia zastępuje poprzednie.</summary>
+        /// <summary>
+        /// Panel szczegółów obok kalendarza; kalendarz zostaje otwarty. Jeden naraz: kliknięcie innego wydarzenia
+        /// zastępuje poprzedni. Kliknięcie poza oboma panelami chowa oba.
+        /// </summary>
         private void OpenEventDetails(CalEvent ev)
         {
-            _detailsWindow?.Close();
+            var old = _detailsWindow;
             var w = new EventDetailsWindow(ev, _google, OpenEditEvent, RefreshAsync);
-            w.Closed += (_, _) => { if (_detailsWindow == w) _detailsWindow = null; };
+            w.Closed += (_, _) =>
+            {
+                if (_detailsWindow != w) return; // zastąpiony innym panelem
+                _detailsWindow = null;
+                _flyout.Companion = null;
+            };
+            w.Deactivated += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(_flyout.HideUnlessActiveWithin));
             _detailsWindow = w;
+            _flyout.Companion = w;
+            w.PlaceBeside(_flyout);
             w.Show();
             w.Activate();
+            old?.Close();
         }
 
         private void OpenEditEvent(CalEvent ev)
         {
+            _flyout.HideFlyout();
             if (_addWindow != null) { _addWindow.Activate(); return; }
             _addWindow = new AddEventWindow(_google, ev, RefreshAsync);
             _addWindow.Closed += (_, _) => _addWindow = null;

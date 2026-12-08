@@ -112,7 +112,7 @@ Google Calendar API jest bezpłatne i ma tylko limity zapytań, z których progr
 2. Kliknij „Połącz konto Google” i zaloguj się w przeglądarce. Na ekranie „Google nie zweryfikował tej aplikacji” wybierz „Zaawansowane” i „Przejdź do …”; to Twój własny projekt. Zaznacz oba uprawnienia.
 3. Zaznacz kalendarze do pokazania. Jeśli te same kalendarze masz też jako adresy iCal, wyłącz je albo usuń, żeby wydarzenia się nie dublowały.
 4. Przycisk + nad agendą dodaje wydarzenie w wybranym dniu do kalendarza, w którym masz prawo zapisu.
-5. Kliknięcie wydarzenia w agendzie otwiera jego szczegóły. Wydarzenie z kalendarza z prawem zapisu, którego ten kalendarz jest organizatorem, można tam zmienić albo usunąć. W wydarzeniu cyklicznym zmiana dotyczy tylko jednego wystąpienia; serię zmienisz w Google Kalendarzu (przycisk „Otwórz w Google Kalendarzu”). Gdy wydarzenie ma gości, Google wysyła im powiadomienie o zmianie albo odwołaniu.
+5. Kliknięcie wydarzenia w agendzie otwiera panel szczegółów obok kalendarza. Wydarzenie z kalendarza z prawem zapisu, którego ten kalendarz jest organizatorem, można tam zmienić albo usunąć. W wydarzeniu cyklicznym zmiana dotyczy tylko jednego wystąpienia; serię zmienisz w Google Kalendarzu (przycisk „Otwórz w Google”). Gdy wydarzenie ma gości, Google wysyła im powiadomienie o zmianie albo odwołaniu.
 
 ### Do czego program ma dostęp na koncie Google
 

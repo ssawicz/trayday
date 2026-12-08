@@ -2,6 +2,13 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
+## Niewydane
+
+### Poprawki
+
+- Szczegóły wydarzenia otwierają się jako panel obok kalendarza, w tym samym stylu. Kalendarz zostaje otwarty, więc można klikać kolejne wydarzenia; kliknięcie poza oboma panelami albo Esc w kalendarzu chowa oba, a Esc albo krzyżyk w panelu szczegółów zamyka tylko jego.
+- Przyciski panelu szczegółów mieszczą się w oknie („Otwórz w Google” zamiast „Otwórz w Google Kalendarzu”, zamykanie krzyżykiem w rogu). Długi opis przewija się w polu, a panel nie wychodzi poza ekran.
+
 ## 1.6.0 - 2026-12-08
 
 Szczegóły wydarzenia po kliknięciu w panelu oraz zmiana i usuwanie wydarzeń Google bez otwierania przeglądarki.
