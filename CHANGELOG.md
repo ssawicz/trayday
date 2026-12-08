@@ -2,12 +2,23 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
-## Niewydane
+## 1.6.1 - 2026-12-08
+
+Poprawki panelu szczegółów wydarzenia z wersji 1.6.0.
 
 ### Poprawki
 
 - Szczegóły wydarzenia otwierają się jako panel obok kalendarza, w tym samym stylu. Kalendarz zostaje otwarty, więc można klikać kolejne wydarzenia; kliknięcie poza oboma panelami albo Esc w kalendarzu chowa oba, a Esc albo krzyżyk w panelu szczegółów zamyka tylko jego.
 - Przyciski panelu szczegółów mieszczą się w oknie („Otwórz w Google” zamiast „Otwórz w Google Kalendarzu”, zamykanie krzyżykiem w rogu). Długi opis przewija się w polu, a panel nie wychodzi poza ekran.
+
+### Przed aktualizacją
+
+- Instalator 1.6.1 zastępuje wcześniejszą wersję w miejscu. Ustawienia i konta zostają.
+
+### Pliki
+
+- `TrayDay-Setup-1.6.1.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku. Bez podpisu cyfrowego (zob. „Podpis cyfrowy” w README). Pochodzenie potwierdza atestacja z GitHub Actions.
+- `SHA256SUMS`: suma kontrolna instalatora.
 
 ## 1.6.0 - 2026-12-08
 
