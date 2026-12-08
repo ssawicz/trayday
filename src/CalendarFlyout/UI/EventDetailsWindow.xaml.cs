@@ -10,7 +10,7 @@ using CalendarFlyout.Win;
 namespace CalendarFlyout.UI
 {
     /// <summary>
-    /// Szczegóły jednego wydarzenia z agendy. Zmiana i usunięcie tylko dla wydarzeń Google, których organizatorem jest
+    /// Panel szczegółów jednego wydarzenia z agendy, obok panelu kalendarza (PlaceBeside). Zmiana i usunięcie tylko dla wydarzeń Google, których organizatorem jest
     /// kalendarz z prawem zapisu (GoogleHub.CanEdit); pozostałe można otworzyć w Google Kalendarzu albo w Outlooku.
     /// </summary>
     public partial class EventDetailsWindow : Window
@@ -21,6 +21,7 @@ namespace CalendarFlyout.UI
         private readonly Func<Task> _onChanged;
         private readonly string? _webLink;
         private readonly string? _joinUrl;
+        private Window? _beside;
 
         internal EventDetailsWindow(CalEvent ev, GoogleHub google, Action<CalEvent> edit, Func<Task> onChanged)
         {
@@ -61,13 +62,46 @@ namespace CalendarFlyout.UI
             _webLink = EventLinks.NormalizeWebLink(ev.WebLink);
             if (_webLink != null)
             {
-                WebButton.Content = "Otwórz w " + EventLinks.ServiceName(_webLink);
+                var service = EventLinks.ServiceName(_webLink);
+                WebButton.Content = service == "Outlooku" ? "Otwórz w Outlooku" : "Otwórz w Google";
+                WebButton.ToolTip = "Otwórz to wydarzenie w " + service + " w przeglądarce";
                 WebButton.Visibility = Visibility.Visible;
             }
 
             bool canEdit = google.CanEdit(ev);
             if (canEdit) EditButton.Visibility = DeleteButton.Visibility = Visibility.Visible;
             ShowNote(NoteFor(ev, canEdit));
+            if (DeleteButton.Visibility != Visibility.Visible && WebButton.Visibility != Visibility.Visible)
+                ButtonRow.Visibility = Visibility.Collapsed;
+
+            PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Close(); } };
+            SizeChanged += (_, _) => Reposition();
+        }
+
+        /// <summary>
+        /// Ustawia panel na lewo od <paramref name="flyout"/> (kalendarz jest przy zasobniku, po prawej), wyrównany
+        /// do jego dolnej krawędzi albo górnej, gdy pasek zadań jest u góry; nigdy poza obszarem roboczym ekranu.
+        /// </summary>
+        internal void PlaceBeside(Window flyout)
+        {
+            _beside = flyout;
+            Owner = flyout; // nad kalendarzem w kolejności okien
+            var wa = SystemParameters.WorkArea;
+            // reszta panelu poza polem opisu mieści się w ~300 px; opis przewija się w swoim polu
+            DescriptionBox.MaxHeight = Math.Clamp(wa.Height - 320, 120, 480);
+            Reposition();
+        }
+
+        private void Reposition()
+        {
+            if (_beside is not { } f || ActualHeight <= 0) return;
+            var wa = SystemParameters.WorkArea;
+            // oba okna mają 12 px marginesu na cień: widoczny odstęp między panelami to 8 px
+            var left = f.Left - ActualWidth + 16;
+            Left = Math.Max(wa.Left, left);
+            bool taskbarTop = wa.Top > 0 && wa.Bottom >= SystemParameters.PrimaryScreenHeight - 1;
+            var top = taskbarTop ? f.Top : f.Top + f.ActualHeight - ActualHeight;
+            Top = Math.Max(wa.Top, Math.Min(top, wa.Bottom - ActualHeight));
         }
 
         /// <summary>Dlaczego nie ma „Edytuj” albo co zmiana spowoduje.</summary>

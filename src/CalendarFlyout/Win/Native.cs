@@ -33,6 +33,29 @@ namespace CalendarFlyout.Win
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        private const uint GW_OWNER = 4;
+
+        /// <summary>
+        /// Okno na pierwszym planie to jedno z <paramref name="roots"/> albo okno przez nie posiadane
+        /// (np. MessageBox panelu szczegółów). Po to, żeby panel kalendarza nie znikał, gdy fokus przechodzi do panelu obok.
+        /// </summary>
+        public static bool ForegroundIsWithin(params IntPtr[] roots)
+        {
+            var h = GetForegroundWindow();
+            for (int depth = 0; h != IntPtr.Zero && depth < 8; depth++)
+            {
+                if (Array.IndexOf(roots, h) >= 0) return true;
+                h = GetWindow(h, GW_OWNER);
+            }
+            return false;
+        }
     }
 
     /// <summary>

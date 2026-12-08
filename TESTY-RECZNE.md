@@ -83,11 +83,14 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 
 ## Szczegóły wydarzenia
 
-- [ ] Kliknięcie wydarzenia w panelu (i Enter na nim po przejściu Tabem) zamyka panel i otwiera okno szczegółów: tytuł, termin, kalendarz z kreską koloru, miejsce, opis.
+- [ ] Kliknięcie wydarzenia w panelu (i Enter na nim po przejściu Tabem) otwiera panel szczegółów po lewej stronie kalendarza, wyrównany do jego dolnej krawędzi; kalendarz zostaje otwarty. Panel pokazuje tytuł, termin, kalendarz z kreską koloru, miejsce i opis.
+- [ ] Wszystkie przyciski panelu szczegółów mieszczą się w nim (także „Otwórz w Outlooku”), przy skali 100%, 125% i 150%. Wydarzenie z bardzo długim opisem: panel nie wychodzi poza ekran, opis przewija się w polu.
+- [ ] Kliknięcie w panel szczegółów (np. zaznaczenie opisu) nie chowa kalendarza. Kliknięcie na pulpit albo w inne okno chowa oba panele. Esc w kalendarzu chowa oba; Esc i krzyżyk w panelu szczegółów zamykają tylko jego.
+- [ ] Pasek zadań u góry: panel szczegółów jest wyrównany do górnej krawędzi kalendarza.
 - [ ] Kliknięcie „Dołącz” w wierszu panelu otwiera spotkanie, a nie okno szczegółów.
 - [ ] Opis da się zaznaczyć i skopiować; linki w opisie nie są klikalne. Długi opis przewija się w polu.
-- [ ] „Otwórz w Google Kalendarzu” (Google) i „Otwórz w Outlooku” (Microsoft) otwierają to wydarzenie w przeglądarce. Wydarzenie z adresu iCal nie ma tego przycisku.
-- [ ] Kliknięcie drugiego wydarzenia, gdy okno szczegółów jest otwarte, zastępuje je nowym. Esc i „Zamknij” zamykają okno.
+- [ ] „Otwórz w Google” (Google) i „Otwórz w Outlooku” (Microsoft) otwierają to wydarzenie w przeglądarce. Wydarzenie z adresu iCal nie ma tego przycisku.
+- [ ] Kliknięcie drugiego wydarzenia, gdy panel szczegółów jest otwarty, zastępuje go nowym. „Usuń” pyta o potwierdzenie, a kalendarz nie znika w czasie pytania.
 - [ ] Własne wydarzenie Google: „Edytuj” otwiera okno „Edytuj wydarzenie” z wypełnionymi polami i zablokowanym wyborem kalendarza. Zmiana tytułu, godziny i miejsca po „Zapisz” jest widoczna w panelu i w Kalendarzu Google. „Zapisz” bez zmian niczego nie zmienia w Google.
 - [ ] Zmiana wydarzenia z godziną na całodniowe i z powrotem działa.
 - [ ] Wydarzenie z opisem z formatowaniem (pogrubienie albo link dodany w Google Kalendarzu): w oknie edycji opis jest tylko do odczytu, a po zmianie tytułu formatowanie opisu w Google zostaje.
