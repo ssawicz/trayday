@@ -2,7 +2,11 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
-## Niewydane
+## 1.5.0 - 2026-12-08
+
+Otwieranie plików `.ics` z dysku, np. zaproszeń z załączników e-maili, i poprawka okna „Nowe wydarzenie”.
+
+Odczyt plików `.ics` ma testy automatyczne. Okna podglądu, wpisu „Otwórz za pomocą” i instalatora nikt jeszcze nie przeszedł ręcznie; lista jest w `TESTY-RECZNE.md`, w sekcji „Pliki .ics”.
 
 ### Zmiany
 
@@ -12,6 +16,15 @@ Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dl
 ### Poprawki
 
 - „Anuluj” i klawisz Esc zamykają okno „Nowe wydarzenie”. Wcześniej działał tylko przycisk X.
+
+### Przed aktualizacją
+
+- Instalator 1.5.0 zastępuje wersję 1.4.0 w miejscu. Ustawienia, konta i adresy kalendarzy zostają.
+
+### Pliki
+
+- `TrayDay-Setup-1.5.0.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku. Bez podpisu cyfrowego: program SignPath Foundation odrzucił wniosek, bo projekt jest jeszcze mało znany (zob. „Podpis cyfrowy” w README). Pochodzenie potwierdza atestacja z GitHub Actions.
+- `SHA256SUMS`: suma kontrolna instalatora.
 
 ## 1.4.0 - 2026-12-07
 
