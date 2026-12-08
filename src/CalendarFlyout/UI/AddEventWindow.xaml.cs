@@ -17,7 +17,10 @@ namespace CalendarFlyout.UI
         private readonly Func<Task> _onAdded;
         private static string? _lastCalendarId; // zapamiętany wybór w tej sesji
 
-        internal AddEventWindow(GoogleHub google, DateTime day, Func<Task> onAdded)
+        /// <summary>Długość opisu przenoszonego z pliku .ics (Google przyjmuje dłuższe, ale okno ma być czytelne).</summary>
+        private const int MaxPrefillDescription = 8000;
+
+        internal AddEventWindow(GoogleHub google, DateTime day, Func<Task> onAdded, NewEvent? prefill = null)
         {
             InitializeComponent();
             _google = google;
@@ -44,12 +47,31 @@ namespace CalendarFlyout.UI
                 if (StartDate.SelectedDate is { } s && (EndDate.SelectedDate == null || EndDate.SelectedDate < s)) EndDate.SelectedDate = s;
             };
 
+            if (prefill != null) Prefill(prefill);
+
             if (cals.Count == 0)
             {
                 Fail("Brak kalendarzy Google z prawem zapisu. Połącz konto w Ustawieniach.");
                 SaveButton.IsEnabled = false;
             }
             Loaded += (_, _) => TitleBox.Focus();
+        }
+
+        /// <summary>Pola z pliku .ics; użytkownik je widzi i może poprawić przed zapisem.</summary>
+        private void Prefill(NewEvent ev)
+        {
+            Title = "Dodaj wydarzenie z pliku .ics";
+            TitleBox.Text = ev.Title;
+            LocationBox.Text = ev.Location ?? "";
+            DescriptionBox.Text = ev.Description == null ? "" : TextSanitizer.Truncate(ev.Description, MaxPrefillDescription);
+            AllDayBox.IsChecked = ev.AllDay;
+            StartDate.SelectedDate = ev.Start.Date;
+            EndDate.SelectedDate = ev.End.Date;
+            if (!ev.AllDay)
+            {
+                StartTime.Text = ev.Start.ToString("H:mm", CultureInfo.InvariantCulture);
+                EndTime.Text = ev.End.ToString("H:mm", CultureInfo.InvariantCulture);
+            }
         }
 
         private void AllDay_Changed(object sender, RoutedEventArgs e)
@@ -104,6 +126,8 @@ namespace CalendarFlyout.UI
             catch (Exception ex) { ErrorLog.Write(ex); Fail("Nie udało się dodać wydarzenia (" + ex.GetType().Name + ")."); }
             finally { SaveButton.IsEnabled = true; }
         }
+
+        private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
 
         private void Fail(string msg)
         {

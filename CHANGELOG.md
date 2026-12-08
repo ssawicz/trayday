@@ -2,6 +2,17 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
+## Niewydane
+
+### Zmiany
+
+- Plik `.ics` z dysku, np. zaproszenie na spotkanie z załącznika e-maila, można otworzyć w TrayDay: „Otwórz za pomocą → TrayDay” w Eksploratorze albo „Otwórz plik .ics…” w menu ikony. Program pokazuje podgląd wydarzeń, a przy połączonym koncie Google przycisk „Dodaj do Google…” otwiera okno nowego wydarzenia wypełnione danymi z pliku. Nic nie jest dodawane bez zapisania w tym oknie. Z wydarzenia cyklicznego dodawane jest pierwsze wystąpienie.
+- Instalator dodaje TrayDay do listy „Otwórz za pomocą” dla `.ics` tylko dla bieżącego konta, bez zmiany domyślnego programu. Otwierane są tylko pliki z dysków tego komputera (bez ścieżek sieciowych), z tymi samymi limitami co subskrypcje iCal.
+
+### Poprawki
+
+- „Anuluj” i klawisz Esc zamykają okno „Nowe wydarzenie”. Wcześniej działał tylko przycisk X.
+
 ## 1.4.0 - 2026-12-07
 
 Wydanie z poprawkami z audytu bezpieczeństwa z 4.12.2026 (identyfikatory SEC-NN). Nie ma nowych funkcji; zmienia się obsługa danych od obcych osób (pliki iCal, zaproszenia), przechowywanie tokenów, instalator i proces wydań.

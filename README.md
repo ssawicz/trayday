@@ -93,6 +93,12 @@ Jeśli masz tylko link albo kod do wstawienia na stronę, wklej go w pole adresu
 Gdy kod iframe zawiera kilka kalendarzy (kilka `src=`), program bierze pierwszy. Pozostałe dodaj osobno, wklejając ich identyfikatory.
 To działa tylko z kalendarzem udostępnionym publicznie. HTTP 404 w teście oznacza, że właściciel go nie udostępnił.
 
+### Plik .ics z dysku (zaproszenie z e-maila)
+
+Plik `.ics`, np. zaproszenie na spotkanie z załącznika e-maila, otworzysz w TrayDay przez „Otwórz za pomocą → TrayDay” w Eksploratorze albo pozycją „Otwórz plik .ics…” w menu ikony. Program pokazuje podgląd wydarzeń: tytuł, termin, miejsce i serwis spotkania online.
+Przy połączonym koncie Google przycisk „Dodaj do Google…” otwiera okno nowego wydarzenia wypełnione danymi z pliku; sprawdzasz je i zapisujesz. Z wydarzenia cyklicznego dodawane jest tylko pierwsze wystąpienie, a dodanie zaproszenia nie wysyła organizatorowi odpowiedzi. Bez konta Google podgląd tylko pokazuje wydarzenia.
+Instalator dodaje TrayDay do listy „Otwórz za pomocą” bez zmiany domyślnego programu dla `.ics` (np. Outlooka). Program otwiera tylko pliki z dysków tego komputera, także zamapowanych, a nie ścieżki sieciowe `\\serwer\…`.
+
 ## 3. Konto Google (opcjonalnie)
 
 Konto Google daje dostęp do kalendarzy udostępnionych i pozwala dodawać wydarzenia. Program nie ma wbudowanego klienta Google: łączysz go przez własny, darmowy projekt w Google Cloud, więc Twoje dane nie przechodzą przez nikogo innego.

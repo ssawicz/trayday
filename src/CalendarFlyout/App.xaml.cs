@@ -41,8 +41,12 @@ namespace CalendarFlyout
         private GoogleHub _google = null!;
         private MicrosoftHub _microsoft = null!;
 
+        private OpenFilePipe? _openPipe;
+
         /// <summary>Wywołanie z deinstalatora: unieważnij i usuń sekrety, bez ikony i okien.</summary>
         internal const string PurgeSecretsSwitch = "--purge-secrets";
+        /// <summary>Otwarcie pliku .ics (dwuklik, „Otwórz za pomocą”): <c>--open "ścieżka"</c>.</summary>
+        internal const string OpenSwitch = "--open";
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -69,9 +73,11 @@ namespace CalendarFlyout
                 return;
             }
 
-            // Jedna instancja; druga tylko prosi pierwszą o pokazanie okna. Nazwy z SID użytkownika, żeby obiekt
-            // o stałej nazwie, założony przez inny proces lub konto w tej sesji, nie blokował programu (SEC-26).
-            var (instanceName, showEventName) = InstanceObjectNames();
+            string? openPath = OpenArgument(e.Args);
+
+            // Jedna instancja; druga tylko prosi pierwszą o pokazanie okna albo przekazuje jej plik .ics. Nazwy z SID
+            // użytkownika, żeby obiekt o stałej nazwie, założony przez inny proces lub konto w tej sesji, nie blokował programu (SEC-26).
+            var (instanceName, showEventName, openPipeName) = InstanceObjectNames();
             try
             {
                 _mutex = new Mutex(true, instanceName, out _ownsMutex);
@@ -92,7 +98,10 @@ namespace CalendarFlyout
                     StartupBlocked();
                     return;
                 }
-                _showEvent.Set();
+                if (openPath == null) _showEvent.Set();
+                else if (!OpenFilePipe.Send(openPipeName, openPath))
+                    MessageBox.Show("TrayDay działa, ale nie przyjął pliku .ics. Spróbuj otworzyć go jeszcze raz za chwilę.",
+                        "TrayDay", MessageBoxButton.OK, MessageBoxImage.Warning);
                 Shutdown();
                 return;
             }
@@ -122,6 +131,9 @@ namespace CalendarFlyout
             _tray.ToggleRequested += () => _flyout.Toggle();
             _tray.MenuRequested += ShowTrayMenu;
             _iconDay = DateTime.Today;
+
+            _openPipe = new OpenFilePipe(openPipeName, p => Dispatcher.BeginInvoke(new Action(() => _ = OpenIcsFileAsync(p))));
+            _openPipe.Start();
 
             // przypomnienia działają od pierwszego uruchomienia tej wersji; wcześniejszych terminów nie nadrabiamy.
             // Stare klucze (jawny UID/tytuł, dowolna długość) są usuwane; RemindersSince = teraz, żeby
@@ -156,7 +168,63 @@ namespace CalendarFlyout
             _timer.Start();
 
             _ = RefreshAsync();
-            if (_settings.Calendars.Count == 0 && !_google.IsConnected && !_microsoft.IsConnected) OpenSettings();
+            if (openPath != null) _ = OpenIcsFileAsync(openPath);
+            else if (_settings.Calendars.Count == 0 && !_google.IsConnected && !_microsoft.IsConnected) OpenSettings();
+        }
+
+        /// <summary>Ścieżka po <see cref="OpenSwitch"/> albo null. Inne argumenty są ignorowane.</summary>
+        private static string? OpenArgument(string[] args)
+        {
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (string.Equals(args[i], OpenSwitch, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
+            return null;
+        }
+
+        // ------------------------------------------------------------ pliki .ics
+
+        private IcsPreviewWindow? _previewWindow;
+
+        /// <summary>
+        /// Podgląd pliku .ics z dysku. Nic nie jest dodawane samo: „Dodaj do Google…” otwiera okno nowego
+        /// wydarzenia wypełnione danymi z pliku, które użytkownik sprawdza i zapisuje.
+        /// </summary>
+        private async Task OpenIcsFileAsync(string rawPath)
+        {
+            try
+            {
+                if (!IcsFile.TryValidatePath(rawPath, out var fullPath, out var error)) { IcsFileError(error); return; }
+                IcsFilePreview preview;
+                try { preview = await Task.Run(() => IcsFile.Load(fullPath)); }
+                catch (SourceException ex) { IcsFileError(ex.Message); return; }
+
+                _flyout.HideFlyout();
+                _previewWindow?.Close();
+                _previewWindow = new IcsPreviewWindow(System.IO.Path.GetFileName(fullPath), preview,
+                    _google.IsConnected && _google.WritableCalendars.Count > 0,
+                    item => OpenAddEvent(item.Start.Date, item.ToNewEvent()));
+                _previewWindow.Closed += (_, _) => _previewWindow = null;
+                _previewWindow.Show();
+                _previewWindow.Activate();
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Write(ex);
+                IcsFileError("błąd: " + ex.GetType().Name);
+            }
+        }
+
+        private static void IcsFileError(string reason) =>
+            MessageBox.Show("Nie można otworzyć pliku .ics: " + reason + ".", "TrayDay", MessageBoxButton.OK, MessageBoxImage.Warning);
+
+        private void PickIcsFile()
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Otwórz plik .ics",
+                Filter = "Kalendarz iCal (*.ics)|*.ics",
+                CheckFileExists = true,
+            };
+            if (dlg.ShowDialog() == true) _ = OpenIcsFileAsync(dlg.FileName);
         }
 
         private static HttpClient CreateHttpClient()
@@ -242,10 +310,12 @@ namespace CalendarFlyout
             _flyout?.SetCanAdd(_google.IsConnected && _google.WritableCalendars.Count > 0);
         }
 
-        private void OpenAddEvent(DateTime day)
+        private void OpenAddEvent(DateTime day) => OpenAddEvent(day, null);
+
+        private void OpenAddEvent(DateTime day, NewEvent? prefill)
         {
             if (_addWindow != null) { _addWindow.Activate(); return; }
-            _addWindow = new AddEventWindow(_google, day, RefreshAsync);
+            _addWindow = new AddEventWindow(_google, day, RefreshAsync, prefill);
             _addWindow.Closed += (_, _) => _addWindow = null;
             _addWindow.Show();
             _addWindow.Activate();
@@ -392,6 +462,7 @@ namespace CalendarFlyout
             }
             menu.Items.Add(TrayItem("Pokaż kalendarz", "", () => _flyout.ShowFlyout()));
             menu.Items.Add(TrayItem("Odśwież", "", () => _ = RefreshAsync()));
+            menu.Items.Add(TrayItem("Otwórz plik .ics…", "", PickIcsFile));
             menu.Items.Add(new Separator());
             menu.Items.Add(TrayItem("Ustawienia", "", () => OpenSettings()));
             menu.Items.Add(TrayItem("O programie", "", () => OpenSettings(SettingsPage.About)));
@@ -441,13 +512,16 @@ namespace CalendarFlyout
             _settingsWindow.Activate();
         }
 
-        /// <summary>Nazwy mutexu i zdarzenia „pokaż panel” w przestrzeni Local, z SID bieżącego użytkownika.</summary>
-        private static (string Instance, string Show) InstanceObjectNames()
+        /// <summary>
+        /// Nazwy mutexu i zdarzenia „pokaż panel” w przestrzeni Local oraz potoku do przekazania pliku .ics,
+        /// z SID bieżącego użytkownika.
+        /// </summary>
+        private static (string Instance, string Show, string OpenPipe) InstanceObjectNames()
         {
             string sid;
             try { sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "nosid"; }
             catch { sid = "nosid"; }
-            return ($@"Local\TrayDay.{sid}.Instance", $@"Local\TrayDay.{sid}.Show");
+            return ($@"Local\TrayDay.{sid}.Instance", $@"Local\TrayDay.{sid}.Show", $"TrayDay.{sid}.Open");
         }
 
         private static bool IsElevated()
@@ -490,6 +564,7 @@ namespace CalendarFlyout
 
         protected override void OnExit(ExitEventArgs e)
         {
+            _openPipe?.Dispose();
             _showWait?.Unregister(null);
             _showEvent?.Dispose();
             if (_ownsMutex) { try { _mutex?.ReleaseMutex(); } catch { } }
