@@ -45,7 +45,7 @@ Zgłaszaj w szczególności:
 Poza zakresem (znane ograniczenia, opisane w [README](README.md#4-bezpieczeństwo-i-prywatność)):
 - złośliwy program uruchomiony na tym samym koncie Windows co TrayDay; szyfrowanie DPAPI nie chroni przed takim programem;
 - ktoś z dostępem administratora do komputera;
-- wydania do 1.4.0 włącznie nie mają podpisu cyfrowego (zob. „Podpis cyfrowy” w README);
+- wydania nie mają podpisu cyfrowego (zob. „Podpis cyfrowy” w README);
 - błędy w usługach Google, Microsoft i GitHub; zgłaszaj je bezpośrednio tym firmom.
 
 ## Sprawdzenie pochodzenia wydania

@@ -56,19 +56,11 @@ gh attestation verify .\TrayDay-Setup-<wersja>.exe --repo ssawicz/trayday `
   --deny-self-hosted-runners
 ```
 
-### Podpis cyfrowy (Code signing policy)
+### Podpis cyfrowy
 
-TrayDay ubiega się o darmowy podpis kodu w programie SignPath Foundation (wniosek złożony w grudniu 2026). Wydania do 1.4.0 włącznie nie są podpisane. Po przyznaniu certyfikatu instalator, program i deinstalator będą podpisywane w workflow wydania, a notatki wydania podadzą, od której wersji.
+Instalator i program nie mają podpisu cyfrowego (Authenticode). Program SignPath Foundation, który daje darmowe certyfikaty projektom open source, w grudniu 2026 odrzucił wniosek TrayDay, bo projekt jest jeszcze mało znany. Wniosek można złożyć ponownie, gdy projekt będzie szerzej używany.
 
-> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- Podpisywane są tylko pliki zbudowane przez workflow wydania (`release.yml`) z gałęzi `main` tego repozytorium. Pliki zbudowane lokalnie (`build.cmd`, `installer.cmd`) nie są podpisywane.
-- Autor i recenzent kodu (committers and reviewers): [@ssawicz](https://github.com/ssawicz).
-- Zatwierdzający podpis każdego wydania (approvers): [@ssawicz](https://github.com/ssawicz).
-- Konta GitHub i SignPath są chronione uwierzytelnianiem dwuskładnikowym.
-- Prywatność: program łączy się tylko z adresami kalendarzy dodanymi przez użytkownika, z Google API i Microsoft Graph po połączeniu kont oraz raz na dobę z `api.github.com`, żeby sprawdzić nową wersję (do wyłączenia w Ustawieniach). Szczegóły w punkcie 4 i w [polityce prywatności](https://ssawicz.github.io/trayday/privacy.html).
-
-> English: This program will not transfer any information to other networked systems unless specifically requested by the user, except for the daily update check against `api.github.com`, which can be turned off in Settings. See the [privacy policy](https://ssawicz.github.io/trayday/privacy.html).
+Do tego czasu pochodzenie instalatora potwierdza atestacja z GitHub Actions (wyżej, „Sprawdzenie pobranego pliku”): instalator zbudował workflow wydania z gałęzi `main` tego repozytorium. Każde wydanie przed publikacją zatwierdza właściciel repozytorium, a konto GitHub jest chronione uwierzytelnianiem dwuskładnikowym.
 
 ### Aktualizacje
 
