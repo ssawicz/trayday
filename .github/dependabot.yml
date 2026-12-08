@@ -17,3 +17,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Tylko nowsze SDK tego samego .NET (np. 10.0.404 -> 10.0.405). Przejście na nowy .NET (11.0)
+    # zmienia wbudowany runtime i wymaga osobnej, świadomej decyzji i testów, więc nie przychodzi samo.
+    ignore:
+      - dependency-name: dotnet-sdk
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
