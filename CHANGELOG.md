@@ -2,7 +2,11 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
-## Niewydane
+## 1.6.0 - 2026-12-08
+
+Szczegóły wydarzenia po kliknięciu w panelu oraz zmiana i usuwanie wydarzeń Google bez otwierania przeglądarki.
+
+Zapis zmian w Google ma testy automatyczne na atrapie serwera. Okna szczegółów i edycji nikt jeszcze nie przeszedł ręcznie na prawdziwym koncie; lista jest w `TESTY-RECZNE.md`, w sekcji „Szczegóły wydarzenia”.
 
 ### Zmiany
 
@@ -10,6 +14,20 @@ Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dl
 - Wydarzenia Google można zmienić („Edytuj”) albo usunąć („Usuń”, z potwierdzeniem), gdy kalendarz ma prawo zapisu i jest organizatorem wydarzenia. W wydarzeniu cyklicznym zmiana dotyczy tylko klikniętego wystąpienia. Gdy wydarzenie ma gości, Google wysyła im powiadomienie. Zapisywane są tylko zmienione pola; opis z formatowaniem albo bardzo długi można zmienić tylko w Google Kalendarzu.
 - Zaproszeń od innych osób, wydarzeń z kont Microsoft i kalendarzy iCal program nie zmienia; okno szczegółów mówi, gdzie to zrobić.
 - Dla kont Microsoft program pobiera całą treść wydarzenia (do 8000 znaków) zamiast pierwszych 255 znaków.
+
+### Bezpieczeństwo
+
+- Instalator zawiera własny runtime .NET. Cotygodniowa kontrola w GitHub Actions przypomina o wydaniu wersji poprawkowej, gdy Microsoft opublikuje łatkę bezpieczeństwa .NET (SEC-30). Ta wersja ma najnowszy runtime .NET 10.0.15.
+
+### Przed aktualizacją
+
+- Instalator 1.6.0 zastępuje wcześniejszą wersję w miejscu. Ustawienia, konta i adresy kalendarzy zostają; kont Google i Microsoft nie trzeba łączyć ponownie.
+- Możliwość zmiany wydarzenia pojawia się po pierwszym odświeżeniu kalendarzy w nowej wersji (dane z pamięci podręcznej starszej wersji nie mają potrzebnych informacji).
+
+### Pliki
+
+- `TrayDay-Setup-1.6.0.exe`: instalator dla Windows 10 1809+ i Windows 11 (x64), z .NET w środku. Bez podpisu cyfrowego (zob. „Podpis cyfrowy” w README). Pochodzenie potwierdza atestacja z GitHub Actions.
+- `SHA256SUMS`: suma kontrolna instalatora.
 
 ## 1.5.0 - 2026-12-08
 
