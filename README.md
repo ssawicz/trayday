@@ -208,6 +208,8 @@ Numer wersji jest w jednym miejscu, w `<Version>` w `src/CalendarFlyout/Calendar
 3. Na GitHubie otwórz Actions, wybierz workflow `wydanie` i kliknij „Run workflow” na gałęzi `main`. Workflow zbuduje instalator na czystej maszynie, a zadanie `release` czeka na akceptację w environment `release` („Review deployments”, potem „Approve and deploy”). Po akceptacji utworzy tag `v<wersja>` oraz wydanie z opisem z CHANGELOG, plikiem `SHA256SUMS` i atestacją pochodzenia. Tagów `v*` nie da się później usunąć ani przesunąć.
 4. Przed wydaniem przejdź [TESTY-RECZNE.md](TESTY-RECZNE.md) na instalatorze z artefaktów przebiegu workflow.
 
+Instalator zawiera runtime .NET z SDK przypiętego w `global.json`, więc łatka bezpieczeństwa .NET dociera do użytkowników dopiero z nowym wydaniem TrayDay. Workflow `kontrola-dotnet` w każdą środę porównuje runtime ostatniego wydania z oficjalnymi wydaniami .NET i, gdy wyszła nowsza łatka bezpieczeństwa, zakłada zgłoszenie z listą CVE. Dependabot proponuje wtedy PR z nowym SDK w `global.json`; po jego scaleniu trzeba podnieść `<Version>` i wydać wersję poprawkową jak wyżej.
+
 ### Praca nad kodem
 
 ```powershell

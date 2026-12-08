@@ -8,6 +8,8 @@
 
 Poprawki bezpieczeństwa trafiają tylko do najnowszego wydania z [Releases](https://github.com/ssawicz/trayday/releases). Starszych wersji nie łatam; po poprawce trzeba zainstalować nowe wydanie.
 
+Instalator zawiera własny runtime .NET. Gdy Microsoft wyda łatkę bezpieczeństwa .NET, wydaję wersję poprawkową TrayDay z nowym runtime; przypomina o tym cotygodniowy workflow `kontrola-dotnet`.
+
 | Wersja | Poprawki bezpieczeństwa |
 |---|---|
 | najnowsze wydanie | tak |

@@ -1,5 +1,6 @@
 # Akcje w workflow są przypięte do pełnych SHA; Dependabot proponuje ich aktualizacje jako pull requesty
-# do przejrzenia (nowe SHA z komentarzem wersji). Program nie ma zależności NuGet.
+# do przejrzenia (nowe SHA z komentarzem wersji), tak samo wersję SDK .NET w global.json.
+# Program nie ma zależności NuGet.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,3 +10,10 @@ updates:
     # Nowe wydanie akcji czeka tydzień, zanim Dependabot je zaproponuje (SEC-39).
     cooldown:
       default-days: 7
+  # SDK .NET w global.json: z niego pochodzi runtime wbudowany w instalator, więc nowa łatka .NET wymaga
+  # nowego wydania TrayDay (SEC-30, zob. też workflow kontrola-dotnet). Bez okresu karencji: wersje pochodzą
+  # z oficjalnego kanału Microsoftu, a łatki bezpieczeństwa nie powinny czekać.
+  - package-ecosystem: dotnet-sdk
+    directory: /
+    schedule:
+      interval: weekly
