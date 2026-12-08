@@ -38,6 +38,7 @@ namespace CalendarFlyout
         private DateTime _iconDay;
         private SettingsWindow? _settingsWindow;
         private AddEventWindow? _addWindow;
+        private EventDetailsWindow? _detailsWindow;
         private GoogleHub _google = null!;
         private MicrosoftHub _microsoft = null!;
 
@@ -124,6 +125,7 @@ namespace CalendarFlyout
             _flyout.SettingsRequested += OpenSettings;
             _flyout.RefreshRequested += () => _ = RefreshAsync();
             _flyout.AddRequested += OpenAddEvent;
+            _flyout.EventRequested += OpenEventDetails;
             _flyout.SetCanAdd(_google.IsConnected && _google.WritableCalendars.Count > 0);
             new WindowInteropHelper(_flyout).EnsureHandle();
 
@@ -316,6 +318,26 @@ namespace CalendarFlyout
         {
             if (_addWindow != null) { _addWindow.Activate(); return; }
             _addWindow = new AddEventWindow(_google, day, RefreshAsync, prefill);
+            _addWindow.Closed += (_, _) => _addWindow = null;
+            _addWindow.Show();
+            _addWindow.Activate();
+        }
+
+        /// <summary>Jedno okno szczegółów naraz: kliknięcie innego wydarzenia zastępuje poprzednie.</summary>
+        private void OpenEventDetails(CalEvent ev)
+        {
+            _detailsWindow?.Close();
+            var w = new EventDetailsWindow(ev, _google, OpenEditEvent, RefreshAsync);
+            w.Closed += (_, _) => { if (_detailsWindow == w) _detailsWindow = null; };
+            _detailsWindow = w;
+            w.Show();
+            w.Activate();
+        }
+
+        private void OpenEditEvent(CalEvent ev)
+        {
+            if (_addWindow != null) { _addWindow.Activate(); return; }
+            _addWindow = new AddEventWindow(_google, ev, RefreshAsync);
             _addWindow.Closed += (_, _) => _addWindow = null;
             _addWindow.Show();
             _addWindow.Activate();

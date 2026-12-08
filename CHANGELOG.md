@@ -2,6 +2,15 @@
 
 Sekcja danej wersji trafia do opisu wydania na GitHubie (workflow `wydanie`), dlatego nagłówek musi mieć postać `## <wersja> - <data>`.
 
+## Niewydane
+
+### Zmiany
+
+- Kliknięcie wydarzenia w panelu otwiera okno szczegółów: termin, kalendarz, miejsce, cały opis (tekst da się zaznaczyć i skopiować), „Dołącz” i „Otwórz w Google Kalendarzu” albo „Otwórz w Outlooku”.
+- Wydarzenia Google można zmienić („Edytuj”) albo usunąć („Usuń”, z potwierdzeniem), gdy kalendarz ma prawo zapisu i jest organizatorem wydarzenia. W wydarzeniu cyklicznym zmiana dotyczy tylko klikniętego wystąpienia. Gdy wydarzenie ma gości, Google wysyła im powiadomienie. Zapisywane są tylko zmienione pola; opis z formatowaniem albo bardzo długi można zmienić tylko w Google Kalendarzu.
+- Zaproszeń od innych osób, wydarzeń z kont Microsoft i kalendarzy iCal program nie zmienia; okno szczegółów mówi, gdzie to zrobić.
+- Dla kont Microsoft program pobiera całą treść wydarzenia (do 8000 znaków) zamiast pierwszych 255 znaków.
+
 ## 1.5.0 - 2026-12-08
 
 Otwieranie plików `.ics` z dysku, np. zaproszeń z załączników e-maili, i poprawka okna „Nowe wydarzenie”.

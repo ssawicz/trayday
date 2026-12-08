@@ -135,6 +135,28 @@ using (var doc = System.Text.Json.JsonDocument.Parse("{\"id\":\"y\",\"subject\":
     Check("SEC-08: link tylko w location -> oznaczony jako z tekstu", ev.JoinUrl == "https://firma.zoom.us/j/1" && ev.JoinUrlFromText, ev.JoinUrl);
 }
 
+// --- szczegóły: pełna treść, link do Outlooka, wystąpienie cyklicznego
+Check("nagłówek Prefer: treść jako tekst", stub.LastPreferAll?.Contains("outlook.body-content-type=\"text\"") == true, stub.LastPreferAll);
+using (var doc = System.Text.Json.JsonDocument.Parse("{\"id\":\"z\",\"subject\":\"S\",\"type\":\"occurrence\",\"start\":{\"dateTime\":\"2026-11-13T11:00:00.0000000\"},\"end\":{\"dateTime\":\"2026-11-13T12:00:00.0000000\"}," +
+    "\"bodyPreview\":\"Krótki\",\"body\":{\"contentType\":\"text\",\"content\":\"Pełna treść\\r\\nKod: 123\\r\\n\"},\"webLink\":\"https://outlook.office365.com/owa/?itemid=AAMk%2F1&exvsurl=1\"}"))
+{
+    var ev = MicrosoftCalendarClient.ParseEvent(doc.RootElement)!;
+    Check("szczegóły: pełna treść zamiast bodyPreview", ev.Description == "Pełna treść\nKod: 123", ev.Description);
+    Check("szczegóły: webLink Outlooka i wystąpienie cyklicznego", ev.WebLink?.StartsWith("https://outlook.office365.com/owa/") == true && ev.Recurring, ev.WebLink);
+}
+using (var doc = System.Text.Json.JsonDocument.Parse("{\"id\":\"h\",\"subject\":\"S\",\"type\":\"singleInstance\",\"start\":{\"dateTime\":\"2026-11-13T11:00:00.0000000\"},\"end\":{\"dateTime\":\"2026-11-13T12:00:00.0000000\"}," +
+    "\"bodyPreview\":\"Krótki\",\"body\":{\"contentType\":\"html\",\"content\":\"<p>Ala<br>ma</p>\"},\"webLink\":\"https://evil.example.com/owa/?itemid=1\"}"))
+{
+    var ev = MicrosoftCalendarClient.ParseEvent(doc.RootElement)!;
+    Check("szczegóły: treść HTML bez znaczników, link spoza Outlooka odrzucony", ev.Description == "Ala\nma" && ev.WebLink == null && !ev.Recurring, ev.Description);
+}
+using (var doc = System.Text.Json.JsonDocument.Parse("{\"id\":\"l\",\"subject\":\"S\",\"start\":{\"dateTime\":\"2026-11-13T11:00:00.0000000\"},\"end\":{\"dateTime\":\"2026-11-13T12:00:00.0000000\"}," +
+    "\"body\":{\"contentType\":\"text\",\"content\":\"" + new string('a', 9000) + "\"}}"))
+{
+    var ev = MicrosoftCalendarClient.ParseEvent(doc.RootElement)!;
+    Check("szczegóły: długa treść przycięta", ev.Description!.Length <= MicrosoftCalendarClient.MaxDescription && !ev.DescriptionEditable, ev.Description.Length.ToString());
+}
+
 // --- SEC-13: źródło po zmianie generacji nie odtwarza pamięci podręcznej
 var spy = new SpyCache();
 var stale = new AccountGeneration();
@@ -179,6 +201,7 @@ class MsStub : HttpMessageHandler
     public System.Collections.Specialized.NameValueCollection? LastViewQuery;
     public string? LastViewPath;
     public string? LastPrefer;
+    public string? LastPreferAll;
     public int TokenRefreshes;
     public bool ExpireTokenOnce;
     public bool RevokedRefresh;
@@ -226,6 +249,7 @@ class MsStub : HttpMessageHandler
         {
             if (ExpireTokenOnce) { ExpireTokenOnce = false; return Json("{\"error\":{\"code\":\"InvalidAuthenticationToken\",\"message\":\"Access token has expired\"}}", HttpStatusCode.Unauthorized); }
             LastPrefer = r.Headers.TryGetValues("Prefer", out var pv) ? pv.First() : null;
+            LastPreferAll = pv == null ? null : string.Join(", ", pv);
             var q = HttpUtility.ParseQueryString(url.Query);
             if (q["$skiptoken"] == null)
             {

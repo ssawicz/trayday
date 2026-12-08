@@ -81,6 +81,22 @@ Rzeczy, których nie sprawdzają testy automatyczne: działanie w prawdziwym okn
 - [ ] Plik `.ics`, który nie jest kalendarzem (np. przemianowany `.txt`), i plik z udziału sieciowego `\\serwer\udział\a.ics` dają komunikat „Nie można otworzyć pliku .ics: …”, bez okna podglądu.
 - [ ] Po odinstalowaniu TrayDay znika z „Otwórz za pomocą”, a w `HKCU\Software\Classes` nie ma kluczy `TrayDay.ics` ani `Applications\CalendarFlyout.exe`.
 
+## Szczegóły wydarzenia
+
+- [ ] Kliknięcie wydarzenia w panelu (i Enter na nim po przejściu Tabem) zamyka panel i otwiera okno szczegółów: tytuł, termin, kalendarz z kreską koloru, miejsce, opis.
+- [ ] Kliknięcie „Dołącz” w wierszu panelu otwiera spotkanie, a nie okno szczegółów.
+- [ ] Opis da się zaznaczyć i skopiować; linki w opisie nie są klikalne. Długi opis przewija się w polu.
+- [ ] „Otwórz w Google Kalendarzu” (Google) i „Otwórz w Outlooku” (Microsoft) otwierają to wydarzenie w przeglądarce. Wydarzenie z adresu iCal nie ma tego przycisku.
+- [ ] Kliknięcie drugiego wydarzenia, gdy okno szczegółów jest otwarte, zastępuje je nowym. Esc i „Zamknij” zamykają okno.
+- [ ] Własne wydarzenie Google: „Edytuj” otwiera okno „Edytuj wydarzenie” z wypełnionymi polami i zablokowanym wyborem kalendarza. Zmiana tytułu, godziny i miejsca po „Zapisz” jest widoczna w panelu i w Kalendarzu Google. „Zapisz” bez zmian niczego nie zmienia w Google.
+- [ ] Zmiana wydarzenia z godziną na całodniowe i z powrotem działa.
+- [ ] Wydarzenie z opisem z formatowaniem (pogrubienie albo link dodany w Google Kalendarzu): w oknie edycji opis jest tylko do odczytu, a po zmianie tytułu formatowanie opisu w Google zostaje.
+- [ ] Wystąpienie wydarzenia cyklicznego: okno mówi, że zmiana dotyczy tylko tego wystąpienia; po zmianie godziny pozostałe wystąpienia są bez zmian. „Usuń” usuwa tylko to wystąpienie.
+- [ ] Wydarzenie z gościem: okno mówi o powiadomieniu; po zmianie godziny gość dostaje e-mail z Google.
+- [ ] „Usuń” pyta o potwierdzenie; „Nie” niczego nie zmienia, „Tak” usuwa wydarzenie i panel się odświeża.
+- [ ] Zaproszenie od innej osoby, kalendarz Google tylko do odczytu (np. Święta w Polsce), wydarzenie z konta Microsoft i z adresu iCal: bez „Edytuj” i „Usuń”, z dopiskiem, gdzie można je zmienić.
+- [ ] Konto Microsoft: opis wydarzenia z Teams pokazuje całą treść zaproszenia, a nie tylko pierwsze zdania.
+
 ## Konto Microsoft
 
 - [ ] Konto prywatne (Outlook.com): „Połącz konto Microsoft”, logowanie w przeglądarce, zgoda na odczyt kalendarzy; w ustawieniach pojawia się nazwa konta i lista kalendarzy z kreskami kolorów, włączony jest kalendarz domyślny.

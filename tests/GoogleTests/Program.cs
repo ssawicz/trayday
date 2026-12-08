@@ -148,6 +148,55 @@ Check("SEC-13: rozłączone konto -> brak zapisu cache, plik usunięty", spy.Wri
     Check("SEC-32: pełny zakres przechodzi, podciąg nie", okFull && badSub);
 }
 
+// --- szczegóły i edycja wydarzeń Google
+var own = evs.Single(e => e.Title == "Spotkanie inicjujące EZD RP");
+Check("szczegóły: htmlLink, organizator, goście, cykliczne", own.WebLink == "https://www.google.com/calendar/event?eid=abc" && own.IsOrganizer && own.HasGuests && own.Recurring,
+    $"{own.WebLink} org={own.IsOrganizer} goście={own.HasGuests} cykl={own.Recurring}");
+Check("szczegóły: opis bez HTML-a da się edytować", own.DescriptionEditable && own.Description == "Plan:\nA", own.Description);
+Check("szczegóły: opis z HTML-em tylko do odczytu", !meet.DescriptionEditable && meet.Description == "opis", meet.Description);
+Check("szczegóły: zaproszenie od innej osoby i link spoza Google", !meet.IsOrganizer && !meet.HasGuests && meet.WebLink == null, meet.WebLink);
+Check("szczegóły: sam właściciel na liście gości to nie goście", !zj.HasGuests && zj.IsOrganizer && zj.DescriptionEditable && !zj.Recurring);
+
+NewEvent Edited(DateTime? start = null, DateTime? end = null, bool allDay = false, string? title = null) =>
+    new NewEvent { Title = title ?? own.Title, Start = start ?? own.Start, End = end ?? own.End, AllDay = allDay, Location = own.Location, Description = "Plan:\r\nA" };
+var nTimed = Edited();
+Check("patch: bez zmian -> pusty (CRLF z okna = LF z Google)", GoogleCalendarClient.BuildPatch(own, nTimed).Count == 0,
+    JsonSerializer.Serialize(GoogleCalendarClient.BuildPatch(own, nTimed)));
+var pt = GoogleCalendarClient.BuildPatch(own, new NewEvent { Title = " Nowy ", Start = own.Start, End = own.End, Location = "", Description = "Plan:\nA" });
+Check("patch: tylko zmienione pola (tytuł, wyczyszczone miejsce)", pt.Count == 2 && (string?)pt["summary"] == "Nowy" && (string?)pt["location"] == "", JsonSerializer.Serialize(pt));
+pt = GoogleCalendarClient.BuildPatch(meet, new NewEvent { Title = meet.Title, Start = meet.Start, End = meet.End, Description = "zmieniony" });
+Check("patch: opis z HTML-em nie jest nadpisywany", !pt.ContainsKey("description"), JsonSerializer.Serialize(pt));
+pt = GoogleCalendarClient.BuildPatch(own, Edited(own.Start.AddHours(1), own.End.AddHours(1)));
+var ptj = JsonDocument.Parse(JsonSerializer.Serialize(pt)).RootElement;
+Check("patch: nowy czas z offsetem, date wyzerowane", pt.Count == 2 && ptj.GetProperty("start").GetProperty("dateTime").GetString() == "2026-11-13T13:00:00+01:00"
+    && ptj.GetProperty("start").GetProperty("date").ValueKind == JsonValueKind.Null, ptj.ToString());
+pt = GoogleCalendarClient.BuildPatch(own, Edited(new DateTime(2026, 11, 13), new DateTime(2026, 11, 14), allDay: true));
+ptj = JsonDocument.Parse(JsonSerializer.Serialize(pt)).RootElement;
+Check("patch: na całodniowe -> date, koniec wyłączny, dateTime i timeZone wyzerowane",
+    ptj.GetProperty("end").GetProperty("date").GetString() == "2026-11-15" && ptj.GetProperty("start").GetProperty("dateTime").ValueKind == JsonValueKind.Null
+    && ptj.GetProperty("start").GetProperty("timeZone").ValueKind == JsonValueKind.Null, ptj.ToString());
+Check("patch: całodniowe bez zmian (koniec włącznie w oknie)",
+    GoogleCalendarClient.BuildPatch(zj, new NewEvent { Title = zj.Title, AllDay = true, Start = new DateTime(2026, 11, 6), End = new DateTime(2026, 11, 8) }).Count == 0);
+bool emptyTitle = false; try { GoogleCalendarClient.BuildPatch(own, Edited(title: " ")); } catch (ArgumentException) { emptyTitle = true; }
+bool badEdit = false; try { GoogleCalendarClient.BuildPatch(own, Edited(end: own.Start)); } catch (ArgumentException) { badEdit = true; }
+Check("patch: walidacja tytułu i zakresu", emptyTitle && badEdit);
+
+await api.UpdateEventAsync("ci@group.calendar.google.com", "1_20261113T110000Z", new Dictionary<string, object?> { ["summary"] = "X" }, notifyGuests: true, CancellationToken.None);
+Check("update: PATCH na wystąpienie, sendUpdates=all", stub.LastWriteMethod == "PATCH" && stub.LastWritePath == "/calendar/v3/calendars/ci%40group.calendar.google.com/events/1_20261113T110000Z"
+    && stub.LastWriteQuery?["sendUpdates"] == "all" && stub.LastWriteBody == "{\"summary\":\"X\"}", $"{stub.LastWriteMethod} {stub.LastWritePath} {stub.LastWriteBody}");
+stub.LastWriteMethod = null;
+await api.UpdateEventAsync("x", "1", new Dictionary<string, object?>(), notifyGuests: false, CancellationToken.None);
+Check("update: pusty patch -> bez żądania", stub.LastWriteMethod == null);
+await api.DeleteEventAsync("x", "a/b", notifyGuests: false, CancellationToken.None);
+Check("delete: DELETE, id zakodowany, sendUpdates=none", stub.LastWriteMethod == "DELETE" && stub.LastWritePath == "/calendar/v3/calendars/x/events/a%2Fb" && stub.LastWriteQuery?["sendUpdates"] == "none",
+    $"{stub.LastWriteMethod} {stub.LastWritePath}");
+stub.DeleteStatus = HttpStatusCode.Gone;
+string? goneErr = null; try { await api.DeleteEventAsync("x", "1", false, CancellationToken.None); } catch (Exception ex) { goneErr = ex.Message; }
+stub.DeleteStatus = HttpStatusCode.Forbidden;
+string? forbidErr = null; try { await api.DeleteEventAsync("x", "1", false, CancellationToken.None); } catch (GoogleApiException ex) { forbidErr = ex.Message; }
+stub.DeleteStatus = HttpStatusCode.NoContent;
+Check("delete: już usunięte (410) to sukces, 403 to błąd", goneErr == null && forbidErr?.StartsWith("HTTP 403") == true, goneErr ?? forbidErr);
+
 Console.WriteLine(fail == 0 ? "\nWSZYSTKO OK" : $"\nBŁĘDY: {fail}");
 return fail == 0 ? 0 : 1;
 
@@ -176,6 +225,9 @@ class GoogleStub : HttpMessageHandler
     public System.Collections.Specialized.NameValueCollection? LastEventsQuery;
     public string? LastEventsPath;
     public string? LastPostBody;
+    public string? LastWriteMethod, LastWritePath, LastWriteBody;
+    public System.Collections.Specialized.NameValueCollection? LastWriteQuery;
+    public HttpStatusCode DeleteStatus = HttpStatusCode.NoContent;
     public int TokenRefreshes;
     public bool ExpireTokenOnce;
     public bool RevokedRefresh;
@@ -218,16 +270,26 @@ class GoogleStub : HttpMessageHandler
             LastEventsQuery = HttpUtility.ParseQueryString(url.Query);
             LastEventsPath = url.AbsolutePath == url.LocalPath ? url.AbsolutePath : url.AbsolutePath;
             return Json(@"{""items"":[
-              {""id"":""1"",""status"":""confirmed"",""summary"":""Spotkanie inicjujące EZD RP"",""location"":""https://teams.microsoft.com/l/meetup-join/19%3ameeting"",""start"":{""dateTime"":""2026-11-13T11:00:00Z""},""end"":{""dateTime"":""2026-11-13T13:30:00+01:00""}},
+              {""id"":""1"",""status"":""confirmed"",""summary"":""Spotkanie inicjujące EZD RP"",""description"":""Plan:\nA"",""htmlLink"":""https://www.google.com/calendar/event?eid=abc"",""recurringEventId"":""1"",""organizer"":{""self"":true},""attendees"":[{""self"":true},{}],""location"":""https://teams.microsoft.com/l/meetup-join/19%3ameeting"",""start"":{""dateTime"":""2026-11-13T11:00:00Z""},""end"":{""dateTime"":""2026-11-13T13:30:00+01:00""}},
               {""id"":""2"",""status"":""cancelled""},
-              {""id"":""3"",""summary"":""Zjazd"",""start"":{""date"":""2026-11-06""},""end"":{""date"":""2026-11-09""}},
-              {""id"":""4"",""summary"":""Meet"",""description"":""<b>opis</b>"",""start"":{""dateTime"":""2026-11-20T09:00:00+01:00""},""end"":{""dateTime"":""2026-11-20T09:30:00+01:00""},""conferenceData"":{""entryPoints"":[{""entryPointType"":""phone"",""uri"":""tel:+48""},{""entryPointType"":""video"",""uri"":""https://meet.google.com/abc-defg-hij""}]}}
+              {""id"":""3"",""summary"":""Zjazd"",""organizer"":{""self"":true},""attendees"":[{""self"":true}],""start"":{""date"":""2026-11-06""},""end"":{""date"":""2026-11-09""}},
+              {""id"":""4"",""summary"":""Meet"",""htmlLink"":""https://evil.example.com/calendar/event?eid=x"",""organizer"":{},""description"":""<b>opis</b>"",""start"":{""dateTime"":""2026-11-20T09:00:00+01:00""},""end"":{""dateTime"":""2026-11-20T09:30:00+01:00""},""conferenceData"":{""entryPoints"":[{""entryPointType"":""phone"",""uri"":""tel:+48""},{""entryPointType"":""video"",""uri"":""https://meet.google.com/abc-defg-hij""}]}}
             ]}");
         }
         if (url.AbsolutePath.EndsWith("/events") && r.Method == HttpMethod.Post)
         {
             LastPostBody = await r.Content!.ReadAsStringAsync(ct);
             return Json("{\"id\":\"new\"}");
+        }
+        if (url.AbsolutePath.Contains("/events/") && (r.Method == HttpMethod.Patch || r.Method == HttpMethod.Delete))
+        {
+            LastWriteMethod = r.Method.Method;
+            LastWritePath = url.AbsolutePath;
+            LastWriteQuery = HttpUtility.ParseQueryString(url.Query);
+            LastWriteBody = r.Content == null ? null : await r.Content.ReadAsStringAsync(ct);
+            if (r.Method == HttpMethod.Delete)
+                return DeleteStatus == HttpStatusCode.NoContent ? new HttpResponseMessage(HttpStatusCode.NoContent) : Json("{\"error\":{\"message\":\"x\"}}", DeleteStatus);
+            return Json("{\"id\":\"1\"}");
         }
         return Json("{}", HttpStatusCode.NotFound);
     }

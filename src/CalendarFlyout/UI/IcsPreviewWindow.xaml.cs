@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Linq;
 using System.Windows;
 using CalendarFlyout.Core;
@@ -9,7 +8,6 @@ namespace CalendarFlyout.UI
     /// <summary>Podgląd wydarzeń z lokalnego pliku .ics, z przyciskiem otwierającym okno „Nowe wydarzenie”.</summary>
     public partial class IcsPreviewWindow : Window
     {
-        private static readonly CultureInfo Pl = CultureInfo.GetCultureInfo("pl-PL");
         private readonly Action<IcsPreviewItem> _add;
 
         internal IcsPreviewWindow(string fileName, IcsFilePreview preview, bool canAdd, Action<IcsPreviewItem> add)
@@ -50,9 +48,9 @@ namespace CalendarFlyout.UI
             {
                 Item = item;
                 Title = item.Title;
-                When = WhenText(item);
+                When = EventText.When(item.Start, item.End, item.AllDay);
                 Location = item.Location ?? "";
-                Join = item.JoinUrl != null && Uri.TryCreate(item.JoinUrl, UriKind.Absolute, out var u) ? "Spotkanie online: " + u.Host : "";
+                Join = EventText.Host(item.JoinUrl) is { } host ? "Spotkanie online: " + host : "";
                 Note = item.Cancelled ? "Odwołane."
                     : item.Recurring ? "Wydarzenie cykliczne: pokazane i dodawane jest pierwsze wystąpienie; powtórzenia ustaw w Google."
                     : item.SingleOccurrenceChange ? "Zmiana jednego wystąpienia wydarzenia cyklicznego."
@@ -70,21 +68,6 @@ namespace CalendarFlyout.UI
             public Visibility JoinVisibility => Join.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             public Visibility NoteVisibility => Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             public Visibility AddVisibility { get; }
-
-            private static string WhenText(IcsPreviewItem i)
-            {
-                if (i.AllDay)
-                {
-                    var last = i.End.Date > i.Start.Date ? i.End.Date.AddDays(-1) : i.Start.Date;
-                    var first = i.Start.ToString("ddd d MMMM yyyy", Pl);
-                    return last == i.Start.Date ? first + ", cały dzień" : first + " – " + last.ToString("ddd d MMMM yyyy", Pl) + ", cały dzień";
-                }
-                var s = i.Start.ToString("ddd d MMMM yyyy, H:mm", Pl);
-                if (i.End <= i.Start) return s;
-                return i.End.Date == i.Start.Date
-                    ? s + "–" + i.End.ToString("H:mm", Pl)
-                    : s + " – " + i.End.ToString("ddd d MMMM yyyy, H:mm", Pl);
-            }
         }
     }
 }

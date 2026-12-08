@@ -11,7 +11,7 @@
 <h1>Polityka prywatności TrayDay</h1>
 <p>TrayDay to darmowy program open source dla Windows. Autor programu nie otrzymuje, nie przechowuje ani nie przetwarza danych jego użytkowników.</p>
 <h2>Jakie dane są używane</h2>
-<p>Po zalogowaniu kontem Google program odczytuje listę kalendarzy użytkownika i wydarzenia w tych kalendarzach. Nowe wydarzenia tworzy tylko wtedy, gdy użytkownik je doda. Program używa zakresów <code>calendar.calendarlist.readonly</code> i <code>calendar.events</code>.</p>
+<p>Po zalogowaniu kontem Google program odczytuje listę kalendarzy użytkownika i wydarzenia w tych kalendarzach. Wydarzenia tworzy, zmienia albo usuwa tylko wtedy, gdy użytkownik zrobi to w oknie programu (przycisk „Dodaj”, „Zapisz” albo „Usuń” z potwierdzeniem). Program używa zakresów <code>calendar.calendarlist.readonly</code> i <code>calendar.events</code>.</p>
 <p>Po zalogowaniu kontem Microsoft program odczytuje listę kalendarzy Outlooka i wydarzenia w nich, w tym spotkania z Teams. Niczego w nich nie zmienia. Używa uprawnienia <code>Calendars.Read</code> w Microsoft Graph oraz <code>openid</code>, <code>profile</code> i <code>offline_access</code>, żeby pokazać nazwę konta i nie wymagać logowania przy każdym uruchomieniu.</p>
 <h2>Gdzie dane są przechowywane</h2>
 <p>Dane zostają na komputerze użytkownika. Token odświeżania, tajne adresy iCal, dane klienta OAuth i kopia pobranych wydarzeń leżą w lokalnej (nie wędrującej z profilem mobilnym) części profilu użytkownika Windows, zaszyfrowane mechanizmem Windows DPAPI. Program nie ma własnego serwera, nie przekazuje danych osobom trzecim i nie używa ich do reklam ani analityki.</p>
