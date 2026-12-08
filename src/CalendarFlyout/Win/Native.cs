@@ -346,7 +346,7 @@ namespace CalendarFlyout.Win
             {
                 var targets = new[]
                 {
-                    (Dir: AppPaths.Roaming, Pattern: "settings.json.bak"), (AppPaths.Roaming, "settings.json.tmp"), (AppPaths.Roaming, "settings.json.broken*"),
+                    (AppPaths.Roaming, "settings.json.bak"), (AppPaths.Roaming, "settings.json.tmp"), (AppPaths.Roaming, "settings.json.broken*"),
                     (AppPaths.Local, "secrets.json.bak"), (AppPaths.Local, "secrets.json.tmp"),
                 };
                 foreach (var (dir, pattern) in targets)
